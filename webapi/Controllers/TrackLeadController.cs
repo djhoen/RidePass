@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Services.Helpers;
 using Services.Notifications;
 using Services.Repositories.Data.LeadData;
@@ -27,12 +28,24 @@ namespace webapi.Controllers
             _notifications = notifications;
         }
 
-        // Public submit — no auth, no tenant. Anyone on the apex marketing page
-        // can submit; abuse is mitigated by capturing IP + user agent.
+        // Public submit: no auth, no tenant. Anyone on the apex marketing page can
+        // submit, and each accepted lead emails every super admin, so abuse is limited
+        // three ways: a per-address rate limit ("public-lead" in Program.cs), a honeypot
+        // field, and field validation on the request DTO. IP + user agent are still
+        // captured for follow-up.
         [AllowAnonymous]
         [HttpPost]
+        [EnableRateLimiting("public-lead")]
         public async Task<IActionResult> Submit([FromBody] SubmitTrackLeadRequest req)
         {
+            // Honeypot tripped: report success so the bot has nothing to adapt to, but
+            // store nothing and notify nobody.
+            if (!string.IsNullOrWhiteSpace(req.Website))
+                return new ApiResponses().OkResult(new { id = Guid.NewGuid() });
+
+            if (!string.IsNullOrWhiteSpace(req.Phone) && req.Phone.Count(char.IsDigit) < 7)
+                return BadRequest(new { error = "Enter a phone number with at least 7 digits, or leave it blank." });
+
             var lead = new TrackLead
             {
                 ContactName = req.ContactName.Trim(),

@@ -202,11 +202,13 @@
                                 </v-col>
                                 <v-col cols="12" sm="6">
                                     <v-text-field v-model="form.email" type="email" label="Email"
-                                        density="compact" maxlength="200"></v-text-field>
+                                        density="compact" maxlength="200"
+                                        :error-messages="emailError ? [emailError] : []"></v-text-field>
                                 </v-col>
                                 <v-col cols="12" sm="6">
                                     <v-text-field v-model="form.phone" type="tel" label="Phone (optional)"
-                                        density="compact" maxlength="40"></v-text-field>
+                                        density="compact" maxlength="40"
+                                        :error-messages="phoneError ? [phoneError] : []"></v-text-field>
                                 </v-col>
                             </v-row>
 
@@ -214,6 +216,18 @@
                                 class="mt-4" rows="4" auto-grow counter maxlength="4000"
                                 hint="Location, what you run (practice, races, rentals), and anything else."
                                 persistent-hint></v-textarea>
+
+                            <!-- Honeypot: off-screen and out of the tab order, so a person never
+                                 fills it in. Bots that complete every input do, and the server
+                                 silently drops those submissions. Not display:none, which
+                                 many bots skip. The input name is deliberately NOT "website"
+                                 or any other name browser autofill recognizes: an autofilled
+                                 value here would silently discard a real lead. -->
+                            <div class="ft-hp" aria-hidden="true">
+                                <label for="ft-leave-blank">Leave this field blank</label>
+                                <input id="ft-leave-blank" v-model="form.website" type="text" name="ft-leave-blank"
+                                    tabindex="-1" autocomplete="off" />
+                            </div>
 
                             <div v-if="errorMessage" class="text-error text-caption mt-2">{{ errorMessage }}</div>
 
@@ -334,15 +348,64 @@ const form = ref({
     email: '',
     phone: '',
     message: '',
+    website: '', // honeypot, see the template
 })
 const submitting = ref(false)
 const submitted = ref(false)
 const errorMessage = ref<string | null>(null)
 
+// Mirrors the server rules in SubmitTrackLeadRequest so a real visitor is told before
+// submitting, not after: dotted email domain, and an optional phone made of digits and
+// phone punctuation with at least 7 digits.
+const emailOk = computed(() => /^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$/.test(form.value.email.trim()))
+// Only shown once something has been typed, so an untouched form is not covered in red.
+const emailError = computed(() =>
+    form.value.email.trim() && !emailOk.value
+        ? 'Enter a full email address, like name@yourtrack.com.'
+        : null)
+
+// Same character set as the Phone pattern on SubmitTrackLeadRequest; keep the two in step.
+const phoneCharsOk = (phone: string) => /^(?:[0-9+()\-.\s/,#]|ext|x)*$/i.test(phone)
+const phoneError = computed(() => {
+    const phone = form.value.phone.trim()
+    if (!phone) return null
+    if (!phoneCharsOk(phone)) {
+        return 'Use only digits, spaces, + ( ) - . / , # and an extension (x or ext), or leave it blank.'
+    }
+    if (phone.replace(/\D/g, '').length < 7) {
+        return 'Enter a phone number with at least 7 digits, or leave it blank.'
+    }
+    return null
+})
+const phoneOk = computed(() => phoneError.value === null)
+
 const canSubmit = computed(() =>
     form.value.contactName.trim().length > 0
     && form.value.trackName.trim().length > 0
-    && /\S+@\S+/.test(form.value.email))
+    && emailOk.value
+    && phoneOk.value)
+
+// Turn a failed submit into a message that says what happened and what to do next.
+function submitErrorMessage(err: any): string {
+    const status = err.response?.status
+    const data = err.response?.data
+    if (status === 429) {
+        return 'Too many demo requests have come from your network in the last few minutes. '
+            + 'Please wait 10 minutes and try again.'
+    }
+    if (typeof data?.error === 'string' && data.error) return data.error
+    // Field validation failures arrive as { errors: { Field: [messages] } }.
+    const fieldErrors = data?.errors
+    if (fieldErrors && typeof fieldErrors === 'object') {
+        const first = Object.values(fieldErrors).flat().find(m => typeof m === 'string' && m)
+        if (first) return `Your demo request was not sent: ${first}`
+    }
+    if (!err.response) {
+        return 'Your demo request was not sent because the server could not be reached. '
+            + 'Check your connection and try again.'
+    }
+    return 'Your demo request was not sent because of a server problem. Please try again in a few minutes.'
+}
 
 async function submit() {
     if (!canSubmit.value) return
@@ -355,17 +418,18 @@ async function submit() {
             email: form.value.email.trim(),
             phone: form.value.phone.trim() || undefined,
             message: form.value.message.trim() || undefined,
+            website: form.value.website || undefined,
         })
         submitted.value = true
     } catch (err: any) {
-        errorMessage.value = err.response?.data?.error || 'Could not submit your request. Please try again.'
+        errorMessage.value = submitErrorMessage(err)
     } finally {
         submitting.value = false
     }
 }
 
 function resetForm() {
-    form.value = { contactName: '', trackName: '', email: '', phone: '', message: '' }
+    form.value = { contactName: '', trackName: '', email: '', phone: '', message: '', website: '' }
     submitted.value = false
     errorMessage.value = null
 }
@@ -432,6 +496,16 @@ function resetForm() {
     justify-content: center;
     font-family: var(--rp-font-display);
     font-size: 1.5rem;
+}
+
+/* Honeypot field: moved off-screen rather than display:none (see the template comment). */
+.ft-hp {
+    position: absolute;
+    left: -10000px;
+    top: auto;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
 }
 
 /* Lead form sits on a slightly raised band (the mockup's "passes" band) so it

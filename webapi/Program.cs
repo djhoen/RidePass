@@ -252,6 +252,37 @@ builder.Services.AddRateLimiter(opts =>
                 QueueLimit = 0,
                 AutoReplenishment = true,
             }));
+
+    // Public "For Tracks" lead form: anonymous, and every accepted submission emails all
+    // super admins, so it is a spam and inbox-flood target. Partition by the client address
+    // (NOT by host like the policies above: this endpoint only runs on the apex host, so a
+    // host partition would be one shared bucket that a single script could exhaust for
+    // everyone). RemoteIpAddress is the real client because UseForwardedHeaders runs first.
+    //
+    // The limiter runs before model validation, so rejected (400) and failed (500) attempts
+    // also spend a permit, and everyone behind one office or carrier address shares the
+    // bucket. 5 leaves room for a retry or a colleague while still stopping a scripted burst.
+    static string ClientAddressKey(HttpContext ctx)
+    {
+        var ip = ctx.Connection.RemoteIpAddress;
+        if (ip is null) return "anonymous";
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6) return ip.ToString();
+        // One IPv6 customer normally holds a whole /64 and can use a fresh address per
+        // request, so key on the /64 prefix (first 8 bytes), not the full address.
+        return "v6:" + Convert.ToHexString(ip.GetAddressBytes(), 0, 8);
+    }
+
+    opts.AddPolicy("public-lead", ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ClientAddressKey(ctx),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(10),
+                QueueLimit = 0,
+                AutoReplenishment = true,
+            }));
 });
 
 // At-rest encryption for sensitive blobs (Twilio subaccount tokens, etc.).
