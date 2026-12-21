@@ -6,6 +6,8 @@ export interface SubmitTrackLeadRequest {
     email: string
     phone?: string
     message?: string
+    // Honeypot: rendered off-screen, always empty for a real visitor. See ForTracks.vue.
+    website?: string
 }
 
 export class TrackLeadService {
