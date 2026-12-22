@@ -14,6 +14,10 @@ namespace webapi.Controllers.API.Data.SuperAdmin
         // Connect onboarding status (pending | active | restricted | null), so the super-admin UI can
         // warn that 'direct' mode needs an active connected account before it will take payments.
         public string? StripeConnectStatus { get; set; }
+        // Card processor (Script0320): 'stripe' | 'finix'.
+        public string PaymentProcessor { get; set; } = "stripe";
+        // Finix merchant state: PROVISIONING | APPROVED | REJECTED | UPDATE_REQUESTED, or null.
+        public string? FinixOnboardingState { get; set; }
         public bool IsPublished { get; set; }
         // Tenant-level feature toggles (super-admin editable in the Feature Toggles tab).
         public bool GiftCardsEnabled { get; set; }

@@ -17,6 +17,7 @@
                         <th>Subdomain</th>
                         <th>Display Name</th>
                         <th style="width: 120px">Status</th>
+                        <th style="width: 110px">Processor</th>
                         <th style="width: 130px">Service charge</th>
                         <th style="width: 140px">Client type</th>
                         <th style="width: 160px">Timezone</th>
@@ -32,6 +33,11 @@
                             <v-chip v-if="!t.isPublished" size="x-small" color="warning" variant="tonal" class="ml-1">Draft</v-chip>
                         </td>
                         <td>{{ t.status }}</td>
+                        <td>
+                            <v-chip size="x-small" variant="tonal" :color="processorOf(t) === 'finix' ? 'primary' : 'default'">
+                                {{ processorLabel(processorOf(t)) }}
+                            </v-chip>
+                        </td>
                         <td>
                             {{ (t.serviceChargeBps / 100).toFixed(2) }}%
                             <span v-if="t.monthlyServiceChargeCapCents !== null" class="text-caption text-medium-emphasis">
@@ -55,7 +61,7 @@
                         </td>
                     </tr>
                     <tr v-if="!loadingTenants && tenants.length === 0">
-                        <td colspan="8" class="text-center text-medium-emphasis py-8">No tenants yet.</td>
+                        <td colspan="9" class="text-center text-medium-emphasis py-8">No tenants yet.</td>
                     </tr>
                 </tbody>
             </v-table>
@@ -220,6 +226,7 @@
                     <v-tab value="general">General</v-tab>
                     <v-tab value="features">Feature Toggles</v-tab>
                     <v-tab value="embed">Embedded Widgets</v-tab>
+                    <v-tab value="payments">Payment processor</v-tab>
                 </v-tabs>
                 <v-card-text style="flex: 1 1 auto; overflow-y: auto; min-height: 0">
                     <v-window v-model="editTab">
@@ -414,6 +421,112 @@
                                 style="width: 100%; min-height: 320px; border: 1px solid var(--rp-line2); border-radius: 10px; display: block; background: #fff;"></iframe>
                         </div>
                     </v-window-item>
+
+                    <v-window-item value="payments">
+                        <div class="d-flex align-center ga-2 mb-2">
+                            <div class="text-subtitle-2">Payment processor</div>
+                            <v-spacer></v-spacer>
+                            <v-btn size="small" variant="tonal" prepend-icon="mdi-refresh" :loading="ppLoading"
+                                @click="reloadPaymentProcessor">Reload</v-btn>
+                        </div>
+                        <v-alert v-if="ppError" type="error" variant="tonal" density="compact" class="mb-3"
+                            closable @click:close="ppError = null">{{ ppError }}</v-alert>
+                        <div v-if="ppLoading && !ppStatus" class="text-center py-6">
+                            <v-progress-circular indeterminate color="primary"></v-progress-circular>
+                        </div>
+                        <template v-if="ppStatus">
+                            <div class="d-flex align-center ga-2 mb-3">
+                                <span>Current processor:</span>
+                                <v-chip size="small" :color="ppStatus.paymentProcessor === 'finix' ? 'primary' : 'default'" variant="tonal">
+                                    {{ processorLabel(ppStatus.paymentProcessor) }}
+                                </v-chip>
+                            </div>
+                            <v-row>
+                                <v-col cols="12" md="6">
+                                    <div class="text-subtitle-2 mb-1">Finix</div>
+                                    <div class="text-body-2">Server configured: <strong>{{ ppStatus.finix.configured ? 'yes' : 'no' }}</strong> ({{ ppStatus.finix.environment }})</div>
+                                    <div class="text-body-2">Merchant: <code>{{ ppStatus.finix.merchantId || 'none' }}</code></div>
+                                    <div class="text-body-2">Identity: <code>{{ ppStatus.finix.identityId || 'none' }}</code></div>
+                                    <div class="text-body-2">Onboarding state: <strong>{{ ppStatus.finix.onboardingState || 'not started' }}</strong></div>
+                                    <div class="text-body-2">Merchant environment: {{ ppStatus.finix.merchantEnvironment || 'n/a' }}</div>
+                                    <div class="text-body-2">Can accept cards: <strong>{{ ppStatus.finix.canAcceptCards ? 'yes' : 'no' }}</strong></div>
+                                </v-col>
+                                <v-col cols="12" md="6">
+                                    <div class="text-subtitle-2 mb-1">Stripe</div>
+                                    <div class="text-body-2">Server configured: <strong>{{ ppStatus.stripe.configured ? 'yes' : 'no' }}</strong></div>
+                                    <div class="text-body-2">Charge mode: {{ ppStatus.stripe.chargeMode }}</div>
+                                    <div class="text-body-2">Connect status: {{ ppStatus.stripe.connectStatus || 'not connected' }}</div>
+                                    <div class="text-body-2">Connected account: <code>{{ ppStatus.stripe.connectAccountId || 'none' }}</code></div>
+                                    <div class="text-body-2">Usable: <strong>{{ ppStatus.stripe.usable ? 'yes' : 'no' }}</strong></div>
+                                </v-col>
+                            </v-row>
+
+                            <div class="text-subtitle-2 mt-4 mb-1">In flight</div>
+                            <div class="text-body-2">
+                                Pending checkouts: {{ ppStatus.inFlight.pendingStripePurchases }} on Stripe,
+                                {{ ppStatus.inFlight.pendingFinixPurchases }} on Finix.
+                                Finix payments being confirmed: {{ ppStatus.inFlight.processingFinixIntents }}.
+                                Open card holds: {{ ppStatus.inFlight.openStripeHolds }} on Stripe,
+                                {{ ppStatus.inFlight.openFinixHolds }} on Finix.
+                            </div>
+                            <div class="text-body-2 mt-1">
+                                Outstanding Finix fee credit owed to the track:
+                                <strong>{{ formatCents(ppStatus.outstandingFeeCreditCents) }}</strong>
+                            </div>
+
+                            <v-alert v-if="ppStatus.switchBlockers.length" type="error" variant="tonal" density="compact" class="mt-4">
+                                <div class="font-weight-bold mb-1">Cannot switch to {{ processorLabel(ppStatus.switchTarget) }}:</div>
+                                <ul class="pl-4">
+                                    <li v-for="(b, i) in ppStatus.switchBlockers" :key="'b' + i">{{ b }}</li>
+                                </ul>
+                            </v-alert>
+                            <v-alert v-if="ppStatus.switchWarnings.length" type="warning" variant="tonal" density="compact" class="mt-4">
+                                <div class="font-weight-bold mb-1">Before switching to {{ processorLabel(ppStatus.switchTarget) }}:</div>
+                                <ul class="pl-4">
+                                    <li v-for="(w, i) in ppStatus.switchWarnings" :key="'w' + i">{{ w }}</li>
+                                </ul>
+                            </v-alert>
+                            <div class="mt-4">
+                                <v-btn color="primary" :loading="ppSwitching" :disabled="ppStatus.switchBlockers.length > 0"
+                                    prepend-icon="mdi-swap-horizontal" @click="switchProcessor">
+                                    Switch to {{ processorLabel(ppStatus.switchTarget) }}
+                                </v-btn>
+                            </div>
+
+                            <v-divider class="my-4"></v-divider>
+                            <div class="text-subtitle-2 mb-1">Finix merchant</div>
+                            <div class="d-flex align-center ga-2 flex-wrap">
+                                <v-text-field v-model="linkMerchantId" label="Link existing Finix merchant"
+                                    placeholder="MU..." density="compact" hide-details style="max-width: 360px"></v-text-field>
+                                <v-btn variant="tonal" :loading="ppLinking" :disabled="!linkMerchantId.trim()"
+                                    @click="linkMerchant">Link merchant</v-btn>
+                            </div>
+                            <div class="d-flex ga-2 flex-wrap mt-4">
+                                <v-btn variant="tonal" prepend-icon="mdi-cloud-sync-outline" :loading="ppRefreshing"
+                                    @click="refreshFromFinix">Refresh from Finix</v-btn>
+                                <v-btn variant="tonal" prepend-icon="mdi-link-variant" :loading="ppLinkLoading"
+                                    @click="makeOnboardingLink">Copy onboarding link</v-btn>
+                                <v-btn v-if="ppStatus.outstandingFeeCreditCents > 0" variant="tonal" color="warning"
+                                    prepend-icon="mdi-cash-check" :loading="ppSettling"
+                                    @click="settleFeeCredits">Mark fee credits settled</v-btn>
+                                <v-btn variant="tonal" color="info" prepend-icon="mdi-connection" :loading="finixTesting"
+                                    @click="testFinixPlatform">Test Finix connection</v-btn>
+                            </div>
+                            <div v-if="onboardingLink" class="d-flex align-center ga-2 mt-4">
+                                <v-text-field :model-value="onboardingLink.url" label="Onboarding link" readonly
+                                    density="compact" hide-details></v-text-field>
+                                <v-btn icon="mdi-content-copy" variant="text" size="small" @click="copyOnboardingLink"></v-btn>
+                            </div>
+                            <div v-if="onboardingLink?.expiresAt" class="text-caption text-medium-emphasis mt-1">
+                                Expires {{ formatDate(onboardingLink.expiresAt) }} UTC.
+                            </div>
+                            <v-alert v-if="finixTestResult" :type="finixTestResult.ok ? 'success' : 'error'"
+                                density="compact" variant="tonal" class="mt-4" closable
+                                @click:close="finixTestResult = null">
+                                {{ finixTestResult.message }}
+                            </v-alert>
+                        </template>
+                    </v-window-item>
                     </v-window>
 
                     <div v-if="editError" class="text-error text-caption mt-2">{{ editError }}</div>
@@ -513,7 +626,8 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import dayjs from 'dayjs'
-import { SuperAdminService, type TenantSummary, type CreateTenantResult, type UpdateTenantPayload, type StageTenant, type PromotionResult } from '@/services/SuperAdminService'
+import { SuperAdminService, type TenantSummary, type CreateTenantResult, type UpdateTenantPayload, type StageTenant, type PromotionResult, type PaymentProcessor, type TenantPaymentProcessorStatus, type FinixOnboardingLink } from '@/services/SuperAdminService'
+import { useConfirm } from '@/composables/useConfirm'
 import { EMBED_WIDGETS, getEmbedWidget, buildEmbedSnippet, buildEmbedPath } from '@/embed/widgets'
 import tenantHelper from '@/helpers/TenantHelper'
 import { geocode } from '@/helpers/Geocode'
@@ -702,7 +816,7 @@ const seeding = ref(false)
 const geocoding = ref(false)
 const editError = ref<string | null>(null)
 const editForm = ref<TenantEditForm>(emptyEditForm())
-const editTab = ref<'general' | 'features' | 'embed'>('general')
+const editTab = ref<'general' | 'features' | 'embed' | 'payments'>('general')
 const chargeModeItems = [
     { label: 'Platform (RidePass account + payout)', value: 'platform' },
     { label: 'Direct (track\'s own Stripe account)', value: 'direct' },
@@ -725,6 +839,219 @@ async function testStripeConnect() {
         connectTestResult.value = { ok: false, message: err.response?.data?.error || 'Stripe connection test failed.' }
     } finally {
         testingConnect.value = false
+    }
+}
+
+// ── Payment processor (Stripe or Finix) ─────────────────────────────────────
+const confirm = useConfirm()
+const ppStatus = ref<TenantPaymentProcessorStatus | null>(null)
+const ppLoading = ref(false)
+const ppError = ref<string | null>(null)
+const ppSwitching = ref(false)
+const ppLinking = ref(false)
+const ppRefreshing = ref(false)
+const ppLinkLoading = ref(false)
+const ppSettling = ref(false)
+const linkMerchantId = ref('')
+const onboardingLink = ref<FinixOnboardingLink | null>(null)
+const finixTesting = ref(false)
+const finixTestResult = ref<{ ok: boolean; message: string } | null>(null)
+
+// A tenant row from a server without the Finix migration has no processor field: it is on Stripe.
+function processorOf(t: TenantSummary): PaymentProcessor {
+    return t.paymentProcessor === 'finix' ? 'finix' : 'stripe'
+}
+function processorLabel(p: string | null | undefined): string {
+    return p === 'finix' ? 'Finix' : 'Stripe'
+}
+// Display only: amounts stay integer cents everywhere else.
+function formatCents(cents: number | null | undefined): string {
+    return `$${((cents ?? 0) / 100).toFixed(2)}`
+}
+
+function resetPaymentProcessorState() {
+    ppStatus.value = null
+    ppError.value = null
+    linkMerchantId.value = ''
+    onboardingLink.value = null
+    finixTestResult.value = null
+}
+
+async function loadPaymentProcessor(tenantId: string) {
+    ppLoading.value = true
+    ppError.value = null
+    try {
+        const r = await service.getPaymentProcessor(tenantId)
+        // Ignore a late answer for a tenant whose dialog has since been closed or swapped.
+        if (editTenant.value?.id !== tenantId) return
+        ppStatus.value = r.data.data
+    } catch (err: any) {
+        if (editTenant.value?.id !== tenantId) return
+        ppError.value = err.response?.data?.error || 'Could not load the payment processor status for this tenant. Use Reload to try again.'
+    } finally {
+        ppLoading.value = false
+    }
+}
+
+function reloadPaymentProcessor() {
+    if (editTenant.value) loadPaymentProcessor(editTenant.value.id)
+}
+
+// A failed processor call may still carry the fresh status (blockers / warnings) in data.
+function statusFromError(err: any): TenantPaymentProcessorStatus | null {
+    const d = err?.response?.data?.data
+    return d && typeof d === 'object' && Array.isArray(d.switchBlockers) ? d as TenantPaymentProcessorStatus : null
+}
+
+function applyProcessorToList(status: TenantPaymentProcessorStatus) {
+    const match = tenants.value.find(t => t.id === status.tenantId)
+    if (match) {
+        match.paymentProcessor = status.paymentProcessor
+        match.finixOnboardingState = status.finix.onboardingState
+    }
+}
+
+async function switchProcessor() {
+    if (!editTenant.value || !ppStatus.value) return
+    const tenantId = editTenant.value.id
+    const target = ppStatus.value.switchTarget
+    const warnings = ppStatus.value.switchWarnings
+    const lines = [
+        `Switch ${editTenant.value.subdomain} from ${processorLabel(ppStatus.value.paymentProcessor)} to ${processorLabel(target)}?`,
+        'New card payments will go through the new processor right away.',
+    ]
+    if (warnings.length) {
+        lines.push('', 'Warnings:')
+        for (const w of warnings) lines.push(`- ${w}`)
+    }
+    const ok = await confirm({
+        title: `Switch to ${processorLabel(target)}`,
+        message: lines.join('\n'),
+        confirmText: `Switch to ${processorLabel(target)}`,
+        confirmColor: 'warning',
+    })
+    if (!ok) return
+    ppSwitching.value = true
+    try {
+        const r = await service.setPaymentProcessor(tenantId, { paymentProcessor: target, acknowledgeWarnings: true })
+        if (editTenant.value?.id === tenantId) ppStatus.value = r.data.data
+        applyProcessorToList(r.data.data)
+        flash(`Payment processor switched to ${processorLabel(r.data.data.paymentProcessor)}.`, 'success')
+        await loadTenants()
+        if (editTenant.value?.id === tenantId) await loadPaymentProcessor(tenantId)
+    } catch (err: any) {
+        const fresh = statusFromError(err)
+        if (fresh && editTenant.value?.id === tenantId) ppStatus.value = fresh
+        flash(err.response?.data?.error || 'Could not switch the payment processor. Nothing was changed.', 'error')
+    } finally {
+        ppSwitching.value = false
+    }
+}
+
+async function linkMerchant() {
+    if (!editTenant.value) return
+    const merchantId = linkMerchantId.value.trim()
+    if (!merchantId) return
+    const tenantId = editTenant.value.id
+    ppLinking.value = true
+    try {
+        const r = await service.linkFinixMerchant(tenantId, merchantId)
+        if (editTenant.value?.id === tenantId) ppStatus.value = r.data.data
+        applyProcessorToList(r.data.data)
+        linkMerchantId.value = ''
+        flash(`Finix merchant ${merchantId} linked.`, 'success')
+    } catch (err: any) {
+        flash(err.response?.data?.error || 'Could not link the Finix merchant. Check the merchant id and try again.', 'error')
+    } finally {
+        ppLinking.value = false
+    }
+}
+
+async function refreshFromFinix() {
+    if (!editTenant.value) return
+    const tenantId = editTenant.value.id
+    ppRefreshing.value = true
+    try {
+        const r = await service.refreshFinix(tenantId)
+        if (editTenant.value?.id === tenantId) ppStatus.value = r.data.data
+        applyProcessorToList(r.data.data)
+        flash('Finix status refreshed.', 'success')
+    } catch (err: any) {
+        flash(err.response?.data?.error || 'Could not refresh the Finix status. Try again in a minute.', 'error')
+    } finally {
+        ppRefreshing.value = false
+    }
+}
+
+async function makeOnboardingLink() {
+    if (!editTenant.value) return
+    const tenantId = editTenant.value.id
+    ppLinkLoading.value = true
+    onboardingLink.value = null
+    try {
+        const r = await service.createFinixOnboardingLink(tenantId)
+        if (editTenant.value?.id !== tenantId) return
+        const link = r.data.data
+        if (!link?.url) {
+            flash('Finix did not return an onboarding link. Try again.', 'error')
+            return
+        }
+        onboardingLink.value = link
+        await copyOnboardingLink()
+    } catch (err: any) {
+        flash(err.response?.data?.error || 'Could not create a Finix onboarding link.', 'error')
+    } finally {
+        ppLinkLoading.value = false
+    }
+}
+
+async function copyOnboardingLink() {
+    if (!onboardingLink.value) return
+    try {
+        await navigator.clipboard.writeText(onboardingLink.value.url)
+        flash('Onboarding link copied.', 'success')
+    } catch {
+        flash('Could not copy the link. Select it in the field and copy it manually.', 'error')
+    }
+}
+
+async function settleFeeCredits() {
+    if (!editTenant.value || !ppStatus.value) return
+    const tenantId = editTenant.value.id
+    const amount = formatCents(ppStatus.value.outstandingFeeCreditCents)
+    const ok = await confirm({
+        title: 'Mark fee credits settled',
+        message: `Record that RidePass has paid ${editTenant.value.subdomain} the ${amount} in service fees owed on refunded Finix sales? Do this only after the money has actually been sent.`,
+        confirmText: 'Mark settled',
+        confirmColor: 'warning',
+    })
+    if (!ok) return
+    ppSettling.value = true
+    try {
+        const r = await service.settleFinixFeeCredits(tenantId)
+        if (editTenant.value?.id === tenantId) ppStatus.value = r.data.data
+        flash(`Fee credits of ${amount} marked settled.`, 'success')
+    } catch (err: any) {
+        flash(err.response?.data?.error || 'Could not mark the Finix fee credits settled. Nothing was changed.', 'error')
+    } finally {
+        ppSettling.value = false
+    }
+}
+
+async function testFinixPlatform() {
+    finixTesting.value = true
+    finixTestResult.value = null
+    try {
+        const r = await service.testFinix()
+        const d = r.data.data
+        finixTestResult.value = {
+            ok: !!d.ok,
+            message: `${d.message} (${d.environment}, ${d.host})`,
+        }
+    } catch (err: any) {
+        finixTestResult.value = { ok: false, message: err.response?.data?.error || 'Finix connection test failed.' }
+    } finally {
+        finixTesting.value = false
     }
 }
 
@@ -977,6 +1304,8 @@ function openEdit(t: TenantSummary) {
     }
     editTab.value = 'general'
     editDialog.value = true
+    resetPaymentProcessorState()
+    loadPaymentProcessor(t.id)
 }
 
 async function lookupCoords() {

@@ -63,8 +63,8 @@
             <v-card v-if="step === 'payment' && !completed" class="pa-4 mb-4">
                 <v-card-title>Payment</v-card-title>
                 <v-card-text>
-                    <div v-if="!branding.stripePublishableKey" class="text-error">
-                        Stripe publishable key is not configured.
+                    <div v-if="!cardFormAvailable(clientSecret)" class="text-error">
+                        Card payments are not configured for this track yet.
                     </div>
                     <template v-else>
                         <v-table density="compact" class="mb-3">
@@ -114,7 +114,7 @@ import InlineAuthDialog from '@/components/InlineAuthDialog.vue'
 import dayjs from 'dayjs'
 import { GiftCardService } from '@/services/GiftCardService'
 import { branding } from '@/stores/branding'
-import { getStripe } from '@/helpers/StripeHelper'
+import { cardFormAvailable, getPaymentClient } from '@/helpers/PaymentClient'
 
 const service = new GiftCardService()
 const authDialogOpen = ref(false)
@@ -231,10 +231,8 @@ async function createIntent() {
 
 async function mountStripe() {
     if (!clientSecret.value) return
-    // Direct-charge tenants confirm on their own connected account; platform tenants pass no account.
-    const stripeAccount = branding.stripeChargeMode === 'direct' ? branding.stripeConnectAccountId : null
-    stripe = await getStripe(branding.stripePublishableKey, stripeAccount)
-    if (!stripe) { paymentError.value = 'Stripe not available.'; return }
+    stripe = await getPaymentClient(clientSecret.value)
+    if (!stripe) { paymentError.value = 'Payments are unavailable right now. Please try again shortly.'; return }
     elements = stripe.elements({ clientSecret: clientSecret.value })
     const pe = elements.create('payment')
     pe.mount('#gift-payment-element')

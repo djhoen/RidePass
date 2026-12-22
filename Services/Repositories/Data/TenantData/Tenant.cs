@@ -48,6 +48,31 @@
         // service fee; the tenant is merchant of record and there is no platform payout. Required for
         // tenants exceeding the $1M/yr card-network sub-merchant threshold. Super-admin controlled.
         public string StripeChargeMode { get; set; } = "platform";
+
+        // Card processor for this tenant's NEW payments (Script0320): 'stripe' | 'finix'. New tenants are
+        // created on Finix; tenants that existed before Script0320 were backfilled to Stripe. The C#
+        // default is stripe because an unreadable value means a tenant that predates Finix.
+        public string PaymentProcessor { get; set; } = "stripe";
+        public string? FinixIdentityId { get; set; }
+        public string? FinixMerchantId { get; set; }
+        // PROVISIONING | APPROVED | REJECTED | UPDATE_REQUESTED, as Finix reports it.
+        public string? FinixOnboardingState { get; set; }
+        public string? FinixOnboardingFormId { get; set; }
+        // 'sandbox' | 'live': which Finix environment the ids above belong to.
+        public string? FinixEnvironment { get; set; }
+
+        public bool IsFinix => PaymentProcessor == "finix";
+        public bool FinixCardPaymentsReady => !string.IsNullOrEmpty(FinixMerchantId) && FinixOnboardingState == "APPROVED";
+        // Card money settles to the tenant's own merchant account (Finix, or Stripe direct mode).
+        public bool IsMerchantOfRecord => IsFinix || StripeChargeMode == "direct";
+        // The account id controllers snapshot on a sale row. Null means the charge runs on the Stripe platform account.
+        public string? MerchantOfRecordAccountId =>
+            IsFinix ? (FinixCardPaymentsReady ? FinixMerchantId : null)
+                    : (StripeChargeMode == "direct" ? StripeConnectAccountId : null);
+        // Replaces the repeated "direct mode but no connected account" pre-check. Never true for a Finix tenant.
+        public bool IsStripeDirectWithoutAccount =>
+            !IsFinix && StripeChargeMode == "direct" && string.IsNullOrEmpty(StripeConnectAccountId);
+
         // Lazily provisioned the first time a cashier opens the mobile app at
         // this tenant — required for Stripe Terminal tap-to-pay.
         public string? StripeTerminalLocationId { get; set; }

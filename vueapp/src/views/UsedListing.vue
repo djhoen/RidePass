@@ -122,7 +122,7 @@ import InlineAuthDialog from '@/components/InlineAuthDialog.vue'
 import { absoluteUrl } from '@/helpers/ImageUrl'
 import { branding } from '@/stores/branding'
 import authHelper from '@/helpers/AuthHelper'
-import { getStripe } from '@/helpers/StripeHelper'
+import { getPaymentClient } from '@/helpers/PaymentClient'
 
 const route = useRoute()
 const service = new ShopListingService()
@@ -267,8 +267,7 @@ async function placeOrder() {
 async function mountPayment(clientSecret: string) {
     payError.value = ''
     stripeReady.value = false
-    const account = branding.stripeChargeMode === 'direct' ? branding.stripeConnectAccountId : null
-    stripe = await getStripe(branding.stripePublishableKey, account)
+    stripe = await getPaymentClient(clientSecret)
     if (!stripe) { payError.value = 'Payments are unavailable right now. Please try again later.'; return }
     elements = stripe.elements({ clientSecret })
     elements.create('payment').mount('#used-payment-element')

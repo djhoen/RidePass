@@ -1564,7 +1564,8 @@ async function load() {
         defaultTaxBps.value = cats.find(c => c.isDefault)?.rateBps ?? 0
     } catch { /* tax optional */ }
     try { comboConfig.value = (await svc.getComboConfig() as any).data.data } catch { /* combos optional */ }
-    connectReader()
+    // The reader is a Stripe Terminal device; a Finix tenant does not try to connect one.
+    if (branding.paymentProcessor !== 'finix') connectReader()
 }
 
 // ── Reader ───────────────────────────────────────────────────────────
@@ -1578,7 +1579,14 @@ const readerStatus = computed(() =>
 const readerColor = computed(() =>
     readerState.value === 'connected' ? 'success' : readerState.value === 'error' ? 'error' : 'grey')
 
+const READERS_UNAVAILABLE_FINIX = 'Card readers are not available for this track yet. Take cash, or key the card in where that option exists.'
+
 async function connectReader() {
+    if (branding.paymentProcessor === 'finix') {
+        readerState.value = 'error'
+        flash(READERS_UNAVAILABLE_FINIX)
+        return
+    }
     readerConnecting.value = true
     readerState.value = 'connecting'
     try {
@@ -2061,6 +2069,7 @@ function cancelCash() {
 // With staff codes on and nobody signed in, the keypad comes first and the checkout follows.
 function startCheckout(t: 'cash' | 'card') {
     if (cart.value.length === 0) return
+    if (t === 'card' && branding.paymentProcessor === 'finix') { flash(READERS_UNAVAILABLE_FINIX); return }
     if (t === 'card' && readerState.value !== 'connected') { flash('Connect the card reader first.'); return }
     requireCashier(() => beginCheckout(t))
 }
@@ -2126,6 +2135,7 @@ async function payCash() {
 async function payCard() {
     // Nothing due on the reader when the order is fully comped OR fully covered by store credit.
     const isZero = dueEstimate.value <= 0
+    if (!isZero && branding.paymentProcessor === 'finix') { flash(READERS_UNAVAILABLE_FINIX); return }
     if (!isZero && readerState.value !== 'connected') { flash('Connect the card reader first.'); return }
     paying.value = true
     try {

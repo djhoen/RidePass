@@ -565,8 +565,8 @@
                             </v-tabs>
 
                             <div v-if="paymentMethod === 'card'">
-                                <p v-if="!branding.stripePublishableKey" class="text-error">
-                                    Stripe publishable key is not configured for this tenant.
+                                <p v-if="!cardFormAvailable(clientSecret)" class="text-error">
+                                    Card payments are not configured for this track yet.
                                 </p>
                                 <p v-else class="text-caption text-medium-emphasis mb-3">
                                     Hand the customer the device to enter card details.
@@ -585,7 +585,7 @@
                                 <v-btn variant="text" @click="step = 3">Back</v-btn>
                                 <v-spacer></v-spacer>
                                 <v-btn v-if="paymentMethod === 'card'" color="primary"
-                                    :loading="creatingSale" :disabled="!branding.stripePublishableKey" @click="submitCard">
+                                    :loading="creatingSale" :disabled="!cardFormAvailable(clientSecret)" @click="submitCard">
                                     Prepare card payment
                                 </v-btn>
                                 <v-btn v-else color="primary" :loading="creatingSale" @click="submitCash">
@@ -874,7 +874,7 @@ import { ExtraService, type ExtraProduct } from '@/services/ExtraService'
 import { DiscountService, type DiscountPreset, type DiscountSurface } from '@/services/DiscountService'
 import { SeasonPassService, type SeasonPassProduct } from '@/services/SeasonPassService'
 import { branding } from '@/stores/branding'
-import { getStripe } from '@/helpers/StripeHelper'
+import { cardFormAvailable, getPaymentClient } from '@/helpers/PaymentClient'
 import RichTextView from '@/components/RichTextView.vue'
 import QrCode from '@/components/QrCode.vue'
 import { useConfirm } from '@/composables/useConfirm'
@@ -2053,10 +2053,8 @@ async function createSale(method: 'stripe' | 'cash') {
 
 async function mountPaymentElement() {
     if (!clientSecret.value) return
-    // Direct-charge tenants confirm the online counter charge on their own connected account.
-    const stripeAccount = branding.stripeChargeMode === 'direct' ? branding.stripeConnectAccountId : null
-    stripe = await getStripe(branding.stripePublishableKey, stripeAccount)
-    if (!stripe) { paymentError.value = 'Stripe not available.'; return }
+    stripe = await getPaymentClient(clientSecret.value)
+    if (!stripe) { paymentError.value = 'Payments are unavailable right now. Please try again shortly.'; return }
     elements = stripe.elements({ clientSecret: clientSecret.value })
     const pe = elements.create('payment')
     pe.mount('#payment-element')

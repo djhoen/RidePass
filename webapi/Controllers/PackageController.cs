@@ -318,7 +318,7 @@ namespace webapi.Controllers
             var taxCents = (int)Math.Round((decimal)taxableBase * (tenant.RentalTaxBps ?? 0) / 10_000m, MidpointRounding.AwayFromZero);
             var total = chargeSubtotal + renterFeeCents + taxCents;
             if (total < 50) return new ApiResponses().BadRequestResult("A package must total at least 50 cents.");
-            if (tenant.StripeChargeMode == "direct" && string.IsNullOrEmpty(tenant.StripeConnectAccountId))
+            if (tenant.IsStripeDirectWithoutAccount)
                 return new ApiResponses().BadRequestResult("This track can't take online payments yet.");
 
             // ── Compose: package_purchase + gate ticket + rental ─────────────────

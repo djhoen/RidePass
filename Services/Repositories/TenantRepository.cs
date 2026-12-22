@@ -122,7 +122,17 @@ namespace Services.Repositories
             membership_required_for_riders AS MembershipRequiredForRiders,
             membership_required_for_spectators AS MembershipRequiredForSpectators,
             created_at AS CreatedAt, updated_at AS UpdatedAt,
-            seed_data_populated_at AS SeedDataPopulatedAt";
+            seed_data_populated_at AS SeedDataPopulatedAt,
+            -- Finix columns (Script0320) read through to_jsonb(tenant) so these selects keep working before
+            -- the migration has run: a missing key is NULL, not an error, and the processor resolves to
+            -- 'stripe' (every tenant in that state predates Finix). Every query using SelectColumns reads
+            -- FROM tenant with no alias. Replace with plain columns once Script0320 is everywhere.
+            COALESCE(to_jsonb(tenant) ->> 'payment_processor', 'stripe') AS PaymentProcessor,
+            to_jsonb(tenant) ->> 'finix_identity_id'        AS FinixIdentityId,
+            to_jsonb(tenant) ->> 'finix_merchant_id'        AS FinixMerchantId,
+            to_jsonb(tenant) ->> 'finix_onboarding_state'   AS FinixOnboardingState,
+            to_jsonb(tenant) ->> 'finix_onboarding_form_id' AS FinixOnboardingFormId,
+            to_jsonb(tenant) ->> 'finix_environment'        AS FinixEnvironment";
 
         private readonly IDbHelper _db;
 

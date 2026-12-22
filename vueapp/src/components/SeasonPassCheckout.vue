@@ -125,7 +125,7 @@
                 <v-btn variant="text" size="small" prepend-icon="mdi-arrow-left" :disabled="paying"
                     @click="step = 'details'">Back</v-btn>
             </div>
-            <div v-if="!branding.stripePublishableKey" class="text-error">
+            <div v-if="!cardFormAvailable(clientSecret)" class="text-error">
                 Payments aren't configured for this track yet.
             </div>
             <template v-else>
@@ -221,7 +221,7 @@ import {
 import { UserService } from '@/services/UserService'
 import { branding } from '@/stores/branding'
 import authHelper from '@/helpers/AuthHelper'
-import { getStripe } from '@/helpers/StripeHelper'
+import { cardFormAvailable, getPaymentClient } from '@/helpers/PaymentClient'
 import PhotoCapture from '@/components/PhotoCapture.vue'
 import SignaturePad from '@/components/SignaturePad.vue'
 
@@ -450,9 +450,7 @@ function buildHolders(passes: Array<{
 
 async function mountPaymentElement() {
     if (!clientSecret.value) return
-    // Direct-charge tenants confirm on their own connected account; platform tenants pass none.
-    const stripeAccount = branding.stripeChargeMode === 'direct' ? branding.stripeConnectAccountId : null
-    stripe = await getStripe(branding.stripePublishableKey, stripeAccount)
+    stripe = await getPaymentClient(clientSecret.value)
     if (!stripe) { paymentError.value = 'Payments are unavailable right now. Please try again shortly.'; return }
     elements = stripe.elements({ clientSecret: clientSecret.value })
     elements.create('payment').mount(`#${paymentElementId}`)

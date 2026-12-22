@@ -1086,7 +1086,7 @@ namespace webapi.Controllers
             {
                 if (due < 50) return new ApiResponses().BadRequestResult(
                     "Less than 50 cents is left after the deposit. Settle it as cash.");
-                if (tenant.StripeChargeMode == "direct" && string.IsNullOrEmpty(tenant.StripeConnectAccountId))
+                if (tenant.IsStripeDirectWithoutAccount)
                     return new ApiResponses().BadRequestResult("This track charges on its own Stripe account but hasn't connected one yet.");
             }
 

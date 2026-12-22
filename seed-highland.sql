@@ -53,12 +53,14 @@ BEGIN
             subdomain, display_name, tenant_type, venue_category, timezone, status,
             concessions_enabled, bike_shop_enabled, season_passes_enabled,
             gift_cards_enabled, wristbands_enabled,
-            is_published, client_type
+            is_published, client_type,
+            payment_processor   -- seeded demo data has no Finix merchant, so it stays on Stripe
         ) VALUES (
             'highland', 'Highland Bike Park', 'mountain_bike', 'resort', 'America/New_York', 'active',
             true, true, true,
             true, true,
-            true, 'hosted'
+            true, 'hosted',
+            'stripe'
         )
         RETURNING id INTO v_tenant_id;
 

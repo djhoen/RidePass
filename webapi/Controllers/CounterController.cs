@@ -14,6 +14,7 @@ using webapi.AuthPolicies;
 using webapi.Controllers.API.Data.Counter;
 using webapi.Helpers;
 using webapi.Multitenancy;
+using webapi.Payments.Finix;
 
 namespace webapi.Controllers
 {
@@ -291,6 +292,10 @@ namespace webapi.Controllers
             // (purchase rows, refund routing) and branch on cardPresent only at PI creation.
             var cardPresent = requestedMethod == "card_present";
             var paymentMethod = cardPresent ? "stripe" : requestedMethod;
+            // Tap to Pay is a Stripe Terminal flow. Refuse it for a Finix tenant before anything is
+            // written, so no credit tender or purchase row is left behind.
+            if (cardPresent && _tenantContext.Tenant.IsFinix)
+                return new ApiResponses().BadRequestResult(FinixPaymentProvider.StripeOnlyMessage);
 
             // Cashier id from the JWT — stamped on every purchase row so admins
             // can audit who rang up the sale at the counter.
@@ -1730,9 +1735,11 @@ namespace webapi.Controllers
         public async Task<IActionResult> CreateTerminalConnectionToken(CancellationToken ct)
         {
             if (!_tenantContext.IsResolved) return new ApiResponses().BadRequestResult("No tenant resolved.");
+            if (_tenantContext.Tenant.IsFinix)
+                return new ApiResponses().BadRequestResult(FinixPaymentProvider.StripeOnlyMessage);
             // Direct mode: the token + Location must live on the tenant's connected account so the
             // SDK collects card-present payments there.
-            if (_tenantContext.Tenant.StripeChargeMode == "direct" && string.IsNullOrEmpty(_tenantContext.Tenant.StripeConnectAccountId))
+            if (_tenantContext.Tenant.IsStripeDirectWithoutAccount)
             {
                 return new ApiResponses().BadRequestResult(
                     "This track is set to charge on its own Stripe account but hasn't connected one yet. Connect it in Settings before taking card-present payments.");
@@ -1776,9 +1783,11 @@ namespace webapi.Controllers
             if (!_config.GetValue<bool>("Features:CardPresentTestCharge"))
                 return new ApiResponses().BadRequestResult("Card-present test charges are not enabled.");
             if (!_tenantContext.IsResolved) return new ApiResponses().BadRequestResult("No tenant resolved.");
+            if (_tenantContext.Tenant.IsFinix)
+                return new ApiResponses().BadRequestResult(FinixPaymentProvider.StripeOnlyMessage);
             if (req.AmountCents < 50) return new ApiResponses().BadRequestResult("Amount must be at least 50 cents.");
 
-            if (_tenantContext.Tenant.StripeChargeMode == "direct" && string.IsNullOrEmpty(_tenantContext.Tenant.StripeConnectAccountId))
+            if (_tenantContext.Tenant.IsStripeDirectWithoutAccount)
             {
                 return new ApiResponses().BadRequestResult(
                     "This track is set to charge on its own Stripe account but hasn't connected one yet.");
@@ -1831,11 +1840,10 @@ namespace webapi.Controllers
         // for an already-provisioned tenant just return the stored id.
         // The connected account a 'direct' tenant's card-present sales run on (null = platform mode).
         // Card-present direct charges require the Terminal Location, connection token, and PI to all
-        // live on this account.
+        // live on this account. For a Finix tenant this is the approved Finix merchant (Stripe reader
+        // endpoints refuse a Finix tenant before they get here).
         private string? DirectConnectedAccountId()
-            => _tenantContext.Tenant.StripeChargeMode == "direct"
-                ? _tenantContext.Tenant.StripeConnectAccountId
-                : null;
+            => _tenantContext.Tenant.MerchantOfRecordAccountId;
 
         // Returns the Terminal Location id for the given account (the tenant's connected account in
         // 'direct' mode, else the platform account), provisioning + persisting it from the tenant's

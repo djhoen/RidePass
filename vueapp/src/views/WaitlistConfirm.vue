@@ -89,8 +89,8 @@
                 <v-card v-else class="pa-4 mb-4">
                     <v-card-title>Pay</v-card-title>
                     <v-card-text>
-                        <div v-if="!branding.stripePublishableKey" class="text-error">
-                            Stripe publishable key is not configured.
+                        <div v-if="!cardFormAvailable(clientSecret)" class="text-error">
+                            Card payments are not configured for this track yet.
                         </div>
                         <template v-else>
                             <div id="waitlist-pay-element" class="mb-4"></div>
@@ -124,7 +124,7 @@ import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { WaitlistService, type ConfirmDetails } from '@/services/WaitlistService'
 import { branding } from '@/stores/branding'
-import { getStripe } from '@/helpers/StripeHelper'
+import { cardFormAvailable, getPaymentClient } from '@/helpers/PaymentClient'
 
 const route = useRoute()
 const router = useRouter()
@@ -229,10 +229,8 @@ async function createPayIntent() {
 
 async function mountStripe() {
     if (!clientSecret.value) return
-    // Direct-charge tenants confirm on their own connected account; platform tenants pass no account.
-    const stripeAccount = branding.stripeChargeMode === 'direct' ? branding.stripeConnectAccountId : null
-    stripe = await getStripe(branding.stripePublishableKey, stripeAccount)
-    if (!stripe) { paymentError.value = 'Stripe not available.'; return }
+    stripe = await getPaymentClient(clientSecret.value)
+    if (!stripe) { paymentError.value = 'Payments are unavailable right now. Please try again shortly.'; return }
     elements = stripe.elements({ clientSecret: clientSecret.value })
     const pe = elements.create('payment')
     pe.mount('#waitlist-pay-element')

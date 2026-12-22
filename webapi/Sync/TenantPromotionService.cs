@@ -33,6 +33,9 @@ namespace webapi.Sync
             "loampass_mx_destination_id",
             "custom_domain", "embed_allowed_origins", "external_home_url", "external_events_url",
             "daily_status_open", "daily_status_message", "daily_status_updated_at",
+            // Finix merchant link (Script0320): belongs to the source environment's Finix.
+            "finix_identity_id", "finix_merchant_id", "finix_onboarding_state",
+            "finix_onboarding_form_id", "finix_environment", "finix_merchant_updated_at",
         };
 
         private readonly TenantSyncClient _client;
@@ -162,6 +165,10 @@ namespace webapi.Sync
             t["sms_enabled"] = false;
             t["client_type"] = "hosted";
             t["embed_event_target"] = "external";
+            // A promoted tenant is a new tenant on the target, and new tenants start on Finix. Setting
+            // it also keeps json_populate_recordset from inserting NULL into the NOT NULL column when
+            // the source bundle predates Script0320 (a target without the column ignores the key).
+            t["payment_processor"] = "finix";
             return arr.ToJsonString();
         }
 

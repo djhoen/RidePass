@@ -72,8 +72,8 @@
                 <!-- Checkout, shown only once an upgrade is picked. -->
                 <v-card v-if="selected && clientSecret" variant="outlined" class="pa-4 mt-4">
                     <div class="text-h6 mb-3">Pay for {{ selected.toProductName }}</div>
-                    <div v-if="!branding.stripePublishableKey" class="text-error">
-                        Stripe publishable key is not configured. Please contact the track.
+                    <div v-if="!cardFormAvailable(clientSecret)" class="text-error">
+                        Card payments are not configured for this track yet. Please contact the track.
                     </div>
                     <template v-else>
                         <div id="upgrade-pay-element" class="mb-4"></div>
@@ -100,7 +100,7 @@ import { ref, computed, onMounted, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { SeasonPassService, type UpgradeOfferItem } from '@/services/SeasonPassService'
 import { branding } from '@/stores/branding'
-import { getStripe } from '@/helpers/StripeHelper'
+import { cardFormAvailable, getPaymentClient } from '@/helpers/PaymentClient'
 
 const route = useRoute()
 const service = new SeasonPassService()
@@ -167,9 +167,7 @@ async function start(o: UpgradeOfferItem) {
 
 async function mountPayElement() {
     if (!clientSecret.value) return
-    // Direct-charge tenants confirm on their own connected account; platform tenants pass none.
-    const stripeAccount = branding.stripeChargeMode === 'direct' ? branding.stripeConnectAccountId : null
-    stripe = await getStripe(branding.stripePublishableKey, stripeAccount)
+    stripe = await getPaymentClient(clientSecret.value)
     if (!stripe) { paymentError.value = 'Payment could not be set up. Please contact the track.'; return }
     elements = stripe.elements({ clientSecret: clientSecret.value })
     elements.create('payment').mount('#upgrade-pay-element')

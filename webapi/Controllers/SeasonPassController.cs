@@ -1347,7 +1347,7 @@ namespace webapi.Controllers
             // tenant is owed the value; only a coupon-zeroed pass is genuinely free.
             if (spStripeChargeCents == 0)
             {
-                var isDirect = _tenantContext.Tenant?.StripeChargeMode == "direct";
+                var isDirect = _tenantContext.Tenant?.IsMerchantOfRecord == true;
 
                 // One ledger entry per pass: source_id is unique per row, and reporting reads the
                 // ledger per sale. A single entry for the order would under-count the sale by

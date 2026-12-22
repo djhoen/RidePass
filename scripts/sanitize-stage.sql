@@ -92,6 +92,7 @@ BEGIN
         -- non-text columns (e.g. twilio_cost_micros bigint is skipped by the type filter).
         --   * %phone%                 -> phone numbers
         --   * twilio_* / stripe_*     -> cloned external account ids / credentials
+        --   * finix_*                 -> cloned Finix merchant / identity / transfer ids
         --   * %_token / %_secret      -> any token/secret column
         --   * the explicit *_name list -> contact-name PII (kept narrow; we do NOT match
         --     %name% since that would hit display_name, first_name, product names, etc.)
@@ -108,6 +109,7 @@ BEGIN
                   c.column_name LIKE '%phone%'
                OR c.column_name LIKE 'twilio\_%'
                OR c.column_name LIKE 'stripe\_%'
+               OR c.column_name LIKE 'finix\_%'
                OR c.column_name LIKE '%\_token'
                OR c.column_name LIKE '%\_secret'
                OR c.column_name IN ('parent_name', 'recipient_name', 'buyer_name', 'emergency_contact_name')

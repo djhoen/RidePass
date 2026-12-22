@@ -156,7 +156,7 @@ import { useRoute } from 'vue-router'
 import dayjs from 'dayjs'
 import authHelper from '@/helpers/AuthHelper'
 import InlineAuthDialog from '@/components/InlineAuthDialog.vue'
-import { getStripe } from '@/helpers/StripeHelper'
+import { getPaymentClient } from '@/helpers/PaymentClient'
 import { branding, loadBranding } from '@/stores/branding'
 import { PackageService, type PackageProduct, type PackageAvailability } from '@/services/PackageService'
 import { absoluteUrl } from '@/helpers/ImageUrl'
@@ -303,8 +303,7 @@ async function mountPayment(secret: string | null) {
     payError.value = ''
     stripeReady.value = false
     if (!secret) { payError.value = 'Payment could not be started.'; return }
-    const account = branding.stripeChargeMode === 'direct' ? branding.stripeConnectAccountId : null
-    stripe = await getStripe(branding.stripePublishableKey, account)
+    stripe = await getPaymentClient(secret)
     if (!stripe) { payError.value = 'Payments are unavailable right now.'; return }
     const host = document.getElementById('pkg-payment-element')
     if (host) host.innerHTML = ''

@@ -656,7 +656,7 @@ import SignAgreementDialog from '@/components/bikeshop/SignAgreementDialog.vue'
 import { type ShopInspection, type ShopJobTemplate, BikeShopService, type ShopProduct, type ShopWorkOrder, type ShopWorkOrderLine, type UpsertShopWorkOrder, type ShopBikeHistoryRow, type ShopWorkOrderStatusDef } from '@/services/BikeShopService'
 import { branding } from '@/stores/branding'
 import { DiscountService, type DiscountPreset } from '@/services/DiscountService'
-import { getStripe } from '@/helpers/StripeHelper'
+import { getPaymentClient } from '@/helpers/PaymentClient'
 import { useConfirm } from '@/composables/useConfirm'
 import ShopHistoryPanel from '@/components/ShopHistoryPanel.vue'
 import JobTemplatesTab from '@/components/bikeshop/JobTemplatesTab.vue'
@@ -1585,8 +1585,7 @@ async function mountPayment() {
     payError.value = ''
     stripeReady.value = false
     if (!clientSecret.value) { payError.value = 'Payment could not be started.'; return }
-    const account = branding.stripeChargeMode === 'direct' ? branding.stripeConnectAccountId : null
-    stripe = await getStripe(branding.stripePublishableKey, account)
+    stripe = await getPaymentClient(clientSecret.value)
     if (!stripe) { payError.value = 'Payments are unavailable right now.'; return }
     elements = stripe.elements({ clientSecret: clientSecret.value })
     elements.create('payment').mount('#wo-payment-element')

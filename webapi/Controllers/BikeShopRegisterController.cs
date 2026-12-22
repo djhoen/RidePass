@@ -8,6 +8,7 @@ using Services.Helpers;
 using webapi.AuthPolicies;
 using webapi.Controllers.API.Data.BikeShop;
 using webapi.Multitenancy;
+using webapi.Payments.Finix;
 
 namespace webapi.Controllers
 {
@@ -527,10 +528,16 @@ namespace webapi.Controllers
                     await RestoreGiftCard();
                     return new ApiResponses().BadRequestResult("Less than 50 cents is due after the gift card and credit. Take cash for the remainder.");
                 }
-                if (tenant.StripeChargeMode == "direct" && string.IsNullOrEmpty(tenant.StripeConnectAccountId))
+                if (tenant.IsStripeDirectWithoutAccount)
                 {
                     await RestoreGiftCard();
                     return new ApiResponses().BadRequestResult("This track charges on its own Stripe account but hasn't connected one yet.");
+                }
+                // A card-present sale here is a Stripe Terminal flow, which a Finix tenant cannot use.
+                if (req.CardPresent && tenant.IsFinix)
+                {
+                    await RestoreGiftCard();
+                    return new ApiResponses().BadRequestResult(FinixPaymentProvider.StripeOnlyMessage);
                 }
             }
 
@@ -783,10 +790,12 @@ namespace webapi.Controllers
         {
             if (!_tenantContext.IsResolved) return new ApiResponses().BadRequestResult("No tenant resolved.");
             var tenant = _tenantContext.Tenant;
-            if (tenant.StripeChargeMode == "direct" && string.IsNullOrEmpty(tenant.StripeConnectAccountId))
+            if (tenant.IsFinix)
+                return new ApiResponses().BadRequestResult(FinixPaymentProvider.StripeOnlyMessage);
+            if (tenant.IsStripeDirectWithoutAccount)
                 return new ApiResponses().BadRequestResult(
                     "This track charges on its own Stripe account but hasn't connected one yet.");
-            var connectedAccountId = tenant.StripeChargeMode == "direct" ? tenant.StripeConnectAccountId : null;
+            var connectedAccountId = tenant.MerchantOfRecordAccountId;
             var locationId = await EnsureTerminalLocation(connectedAccountId, ct);
             if (locationId is null)
                 return new ApiResponses().BadRequestResult(
@@ -1121,7 +1130,7 @@ namespace webapi.Controllers
             try
             {
                 var gross = cashCents + giftCents;
-                var isDirect = _tenantContext.Tenant.StripeChargeMode == "direct";
+                var isDirect = _tenantContext.Tenant.IsMerchantOfRecord;
                 // The charge snapshotted on the sale, not a zero. FeeCalculator does not compute
                 // one, it only applies the tenant's monthly cap to the figure it is handed, so
                 // passing 0 here is what made every bike shop sale free to the platform while the

@@ -47,6 +47,7 @@ namespace webapi.Controllers
         private readonly IMemoryCache _cache;
         private readonly Services.Delivery.IOutboundDeliveryGate _deliveryGate;
         private readonly ISmsSender _sms;
+        private readonly IFinixTenantStore _finixTenants;
 
         // Demo/seed data may only ever be populated on stage or local — never production.
         private bool CanSeedData => _env.IsStaging() || _env.IsDevelopment();
@@ -75,8 +76,10 @@ namespace webapi.Controllers
             ILogger<SuperAdminController> logger,
             IMemoryCache cache,
             Services.Delivery.IOutboundDeliveryGate deliveryGate,
-            ISmsSender sms)
+            ISmsSender sms,
+            IFinixTenantStore finixTenants)
         {
+            _finixTenants = finixTenants;
             _users = users;
             _tenants = tenants;
             _tickets = tickets;
@@ -324,6 +327,23 @@ namespace webapi.Controllers
                 TracksideExportEnabled = request.TenantType != "mountain_bike",
             };
             tenant.Id = await _tenants.Create(tenant);
+            // New tenants take cards through Finix (owner decision). The column default already says
+            // 'finix' once Script0320 has run; this makes it explicit. Before the migration it returns
+            // false and the tenant resolves 'stripe', which is what an unmigrated database needs.
+            try
+            {
+                var processorSet = await _finixTenants.TrySetPaymentProcessorOnCreate(tenant.Id, PaymentProcessors.Finix);
+                if (!processorSet)
+                {
+                    _logger.LogWarning("New tenant {Tenant} stays on Stripe: tenant.payment_processor does not exist yet (Script0320 not run).", tenant.Subdomain);
+                }
+            }
+            catch (Exception ex)
+            {
+                // The tenant row already exists; failing the request here would leave it half reported
+                // and a retry would hit "subdomain taken". The column default still applies.
+                _logger.LogError(ex, "Could not set the payment processor on new tenant {Tenant}; it keeps the column default.", tenant.Subdomain);
+            }
             // The DB triggers (seed_default_event_types, seed_initial_waiver,
             // seed_default_pass_products) fired during this insert and read
             // tenant.tenant_type to seed type-appropriate defaults.
@@ -1259,6 +1279,8 @@ namespace webapi.Controllers
             MonthlyServiceChargeCapCents = t.MonthlyServiceChargeCapCents,
             StripeChargeMode = t.StripeChargeMode,
             StripeConnectStatus = t.StripeConnectStatus,
+            PaymentProcessor = PaymentProcessors.Normalize(t.PaymentProcessor),
+            FinixOnboardingState = t.FinixOnboardingState,
             IsPublished = t.IsPublished,
             GiftCardsEnabled = t.GiftCardsEnabled,
             ExtrasEnabled = t.ExtrasEnabled,

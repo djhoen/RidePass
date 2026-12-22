@@ -179,6 +179,16 @@
         // Published, nav-visible custom pages for this tenant, in sort order. Rendered as
         // top-level links (public top bar + drawer) alongside the built-in Blog link.
         public List<NavPageItem> NavPages { get; set; } = new();
+        // Card processor (Script0320): 'stripe' | 'finix'. Resolves 'stripe' before the migration runs.
+        public string PaymentProcessor { get; set; } = "stripe";
+        // Finix:ApplicationId when Finix is configured on this server, for any tenant, so an in-flight
+        // Finix intent can still be confirmed after a switch back to Stripe. Public, used by Finix.js.
+        public string? FinixApplicationId { get; set; }
+        // 'sandbox' | 'live' when Finix is configured, else null.
+        public string? FinixEnvironment { get; set; }
+        // finix: configured and the merchant is APPROVED in this environment.
+        // stripe: publishable key set and not direct mode without a connected account.
+        public bool CardPaymentsReady { get; set; }
     }
 
     /// <summary>One entry in GetBrandingResponse.NavPages: a public custom-page nav link.</summary>

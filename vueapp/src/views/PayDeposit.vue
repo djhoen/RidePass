@@ -54,7 +54,7 @@ import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { BikeShopService, type PublicShopDeposit } from '@/services/BikeShopService'
 import { branding } from '@/stores/branding'
-import { getStripe } from '@/helpers/StripeHelper'
+import { getPaymentClient } from '@/helpers/PaymentClient'
 
 const route = useRoute()
 const service = new BikeShopService()
@@ -87,8 +87,7 @@ async function startPayment() {
     starting.value = true
     try {
         const r = await service.payPublicDeposit(token)
-        const account = branding.stripeChargeMode === 'direct' ? branding.stripeConnectAccountId : null
-        stripe = await getStripe(branding.stripePublishableKey, account)
+        stripe = await getPaymentClient(r.data.data.clientSecret)
         if (!stripe) { payError.value = 'Payments are unavailable right now. Please try again later.'; return }
         elements = stripe.elements({ clientSecret: r.data.data.clientSecret })
         elements.create('payment').mount('#deposit-payment-element')

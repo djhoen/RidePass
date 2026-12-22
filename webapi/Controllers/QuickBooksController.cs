@@ -749,7 +749,7 @@ namespace webapi.Controllers
             // Direct charge only: the tenant is merchant of record, so card money lands in their own
             // Stripe balance instead of becoming a RidePass payout. A platform tenant never emits a
             // line here, so asking them to map it would be noise.
-            if (t.StripeChargeMode == "direct")
+            if (t.IsMerchantOfRecord)
             {
                 keys.Add(QboAccountKeys.AssetStripeClearing);
             }

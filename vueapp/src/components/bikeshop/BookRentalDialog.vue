@@ -202,7 +202,7 @@ import { BikeShopService, type ShopDisplayState } from '@/services/BikeShopServi
 import { shopDisplayPaired, pushShopDisplayState } from '@/helpers/ShopDisplay'
 import { DiscountService, type DiscountPreset } from '@/services/DiscountService'
 import { branding } from '@/stores/branding'
-import { getStripe } from '@/helpers/StripeHelper'
+import { getPaymentClient } from '@/helpers/PaymentClient'
 
 /** A bookable catalog variant, already flattened by the host page. */
 export interface RentableVariantOption {
@@ -595,8 +595,7 @@ async function mountPayment(secret: string | null) {
     payError.value = ''
     stripeReady.value = false
     if (!secret) { payError.value = 'Payment could not be started.'; return }
-    const account = branding.stripeChargeMode === 'direct' ? branding.stripeConnectAccountId : null
-    stripe = await getStripe(branding.stripePublishableKey, account)
+    stripe = await getPaymentClient(secret)
     if (!stripe) { payError.value = 'Payments are unavailable right now.'; return }
     const host = paymentHost.value
     if (!host) { payError.value = 'Payment could not be started.'; return }

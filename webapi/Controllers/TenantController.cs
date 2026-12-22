@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
 using Services.Helpers;
 using Services.Payments;
+using Services.Payments.Finix;
 using Services.Repositories.Data.PlatformData;
 using Services.Repositories.Interfaces;
 using Services.Storage;
@@ -45,6 +46,7 @@ namespace webapi.Controllers
         private readonly IPlatformSettingRepository _platformSettings;
         private readonly IMemoryCache _cache;
         private readonly IPageRepository _pages;
+        private readonly FinixOptions _finixOptions;
 
         public TenantController(
             ITenantBrandingRepository branding,
@@ -56,8 +58,10 @@ namespace webapi.Controllers
             IConfiguration configuration,
             IPlatformSettingRepository platformSettings,
             IMemoryCache cache,
-            IPageRepository pages)
+            IPageRepository pages,
+            FinixOptions finixOptions)
         {
+            _finixOptions = finixOptions;
             _branding = branding;
             _tenants = tenants;
             _tenantContext = tenantContext;
@@ -797,6 +801,14 @@ namespace webapi.Controllers
                     Slug = p.Slug,
                     Label = string.IsNullOrWhiteSpace(p.NavLabel) ? p.Title : p.NavLabel!,
                 }).ToList(),
+                PaymentProcessor = PaymentProcessors.Normalize(tenant.PaymentProcessor),
+                // Sent for every tenant while Finix is configured, so an fpi_ intent created before a
+                // switch back to Stripe can still be confirmed.
+                FinixApplicationId = _finixOptions.IsConfigured ? _finixOptions.ApplicationId : null,
+                FinixEnvironment = _finixOptions.IsConfigured ? _finixOptions.Environment : null,
+                CardPaymentsReady = tenant.IsFinix
+                    ? _finixOptions.IsConfigured && tenant.FinixCardPaymentsReady && tenant.FinixEnvironment == _finixOptions.Environment
+                    : !string.IsNullOrEmpty(_configuration["Stripe:PublishableKey"]) && !tenant.IsStripeDirectWithoutAccount,
             };
 
             return new ApiResponses().OkResult(response);

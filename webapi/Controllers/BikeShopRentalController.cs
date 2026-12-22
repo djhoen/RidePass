@@ -393,7 +393,7 @@ namespace webapi.Controllers
             if (isCard)
             {
                 if (total < 50) return new ApiResponses().BadRequestResult("A card rental must be at least 50 cents.");
-                if (tenant.StripeChargeMode == "direct" && string.IsNullOrEmpty(tenant.StripeConnectAccountId))
+                if (tenant.IsStripeDirectWithoutAccount)
                     return new ApiResponses().BadRequestResult("This track charges on its own Stripe account but hasn't connected one yet.");
             }
 

@@ -118,7 +118,7 @@ namespace webapi.Controllers
                                     || !string.IsNullOrWhiteSpace(req.GiftCardCode) || req.CreditCents > 0))
                 return new ApiResponses().BadRequestResult(
                     "Coupons, gift cards and store credit can't be applied to a used bike yet; it's priced as marked.");
-            if (tenant.StripeChargeMode == "direct" && string.IsNullOrEmpty(tenant.StripeConnectAccountId))
+            if (tenant.IsStripeDirectWithoutAccount)
                 return new ApiResponses().BadRequestResult("This track can't take online payments yet.");
 
             // One checkout at a time per listing: the hold check and the hold itself must not
@@ -255,6 +255,15 @@ namespace webapi.Controllers
                 plan = _chargeRouter.Plan(tenant, serviceFeeCents: shopServiceCharge, chargeAmountCents: due);
                 intent = await _payments.CreatePaymentIntentAsync(due, "usd", metadata, user.Email,
                     connectedAccountId: plan.ConnectedAccountId, applicationFeeCents: plan.ApplicationFeeCents, ct: ct);
+            }
+            catch (InvalidOperationException ex) when (ex.Message == PaymentProcessors.FinixSetupIncompleteMessage)
+            {
+                // A Finix track that has not finished payment setup: same release as below, but the
+                // buyer is told the real reason instead of a generic retry message. Only the Finix
+                // branch of ChargeRouter and the Finix provider throw this text, so a Stripe track
+                // always takes the catch below exactly as before.
+                await _reservations.Release(listing.Id, listing.ItemId, TenantId, saleId, "failed", CancellationToken.None);
+                return new ApiResponses().BadRequestResult(ex.Message);
             }
             catch (Exception)
             {

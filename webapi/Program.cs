@@ -351,6 +351,28 @@ builder.Services.AddRateLimiter(opts =>
                 QueueLimit = 0,
                 AutoReplenishment = true,
             }));
+
+    // Finix card confirm (POST api/Payment/Finix/Confirm). Our server makes every Finix
+    // authorization, so without a cap a script could use a checkout to test stolen cards
+    // (with Stripe the browser confirmed straight to Stripe, whose own defences applied).
+    // A signed-in caller is keyed by user, so a counter keying cards all day is not throttled
+    // by the riders on the same venue Wi-Fi; a guest is keyed by client address. One checkout
+    // can spend two permits (the sale, then a deposit hold on the same card). The limiter
+    // rejects before the controller runs, so a 429 here means nothing was sent to Finix.
+    opts.AddPolicy("finix-confirm", ctx =>
+    {
+        var userId = ctx.User?.FindFirst("UserId")?.Value;
+        var signedIn = !string.IsNullOrEmpty(userId);
+        return RateLimitPartition.GetFixedWindowLimiter(
+            signedIn ? "u:" + userId : "a:" + ClientAddressKey(ctx),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = signedIn ? 120 : 30,
+                Window = TimeSpan.FromMinutes(10),
+                QueueLimit = 0,
+                AutoReplenishment = true,
+            });
+    });
 });
 
 // At-rest encryption for sensitive blobs (Twilio subaccount tokens, etc.).
@@ -368,7 +390,37 @@ builder.Services.AddRateLimiter(opts =>
     EncryptionHelper.Configure(Convert.FromBase64String(keyB64), Convert.FromBase64String(ivB64));
 }
 
-builder.Services.AddSingleton<IPaymentProvider, StripePaymentProvider>();
+// Payments: RoutingPaymentProvider is the registered IPaymentProvider. It sends fpi_ ids and Finix
+// tenants to FinixPaymentProvider and everything else, unchanged, to StripePaymentProvider.
+builder.Services.AddSingleton<StripePaymentProvider>();
+builder.Services.AddSingleton(sp => Services.Payments.Finix.FinixOptions.FromConfiguration(sp.GetRequiredService<IConfiguration>()));
+// No default timeout on the named client: FinixClient bounds every request with its own token, and a
+// terminal charge may block longer than HttpClient's 100 second default.
+builder.Services.AddHttpClient(Services.Payments.Finix.FinixClient.HttpClientName, c => c.Timeout = Timeout.InfiniteTimeSpan);
+builder.Services.AddSingleton<Services.Payments.Finix.IFinixClient>(sp => new Services.Payments.Finix.FinixClient(
+    () => sp.GetRequiredService<IHttpClientFactory>().CreateClient(Services.Payments.Finix.FinixClient.HttpClientName),
+    sp.GetRequiredService<Services.Payments.Finix.FinixOptions>(),
+    sp.GetService<ILogger<Services.Payments.Finix.FinixClient>>()));
+builder.Services.AddSingleton<IFinixIntentRepository>(sp => new FinixIntentRepository(
+    new Services.Helpers.DbHelper(sp.GetRequiredService<IConfiguration>())));
+builder.Services.AddSingleton<IFinixTenantStore>(sp => new FinixTenantStore(
+    new Services.Helpers.DbHelper(sp.GetRequiredService<IConfiguration>())));
+builder.Services.AddSingleton<IFinixDeviceRepository>(sp => new FinixDeviceRepository(
+    new Services.Helpers.DbHelper(sp.GetRequiredService<IConfiguration>())));
+builder.Services.AddSingleton<IAmbientTenantAccessor, HttpAmbientTenantAccessor>();
+builder.Services.AddSingleton<webapi.Payments.Finix.FinixConfirmService>();
+builder.Services.AddSingleton<webapi.Payments.Finix.FinixPaymentProvider>();
+builder.Services.AddSingleton<IPaymentProvider>(sp => new RoutingPaymentProvider(
+    sp.GetRequiredService<StripePaymentProvider>(),
+    sp.GetRequiredService<webapi.Payments.Finix.FinixPaymentProvider>(),
+    sp.GetRequiredService<IAmbientTenantAccessor>(),
+    sp.GetRequiredService<IFinixTenantStore>()));
+// Finix webhook: platform-level delivery log for dedupe, plus the scoped processor and the onboarding
+// service it calls (both scoped because they use the scoped finalizer, dispute and notification services).
+builder.Services.AddSingleton<IFinixWebhookEventRepository>(sp => new FinixWebhookEventRepository(
+    new Services.Helpers.DbHelper(sp.GetRequiredService<IConfiguration>())));
+builder.Services.AddScoped<webapi.Payments.Finix.FinixOnboardingService>();
+builder.Services.AddScoped<webapi.Payments.Finix.FinixWebhookProcessor>();
 // Shared Stripe PaymentIntent fulfillment, used by both the webhook and the reconciler.
 builder.Services.AddScoped<webapi.Payments.IStripePurchaseFinalizer, webapi.Payments.StripePurchaseFinalizer>();
 builder.Services.AddScoped<IPendingPurchaseRepository, PendingPurchaseRepository>();

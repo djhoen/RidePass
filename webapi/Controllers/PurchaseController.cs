@@ -2198,7 +2198,7 @@ namespace webapi.Controllers
             // Refund ledger amounts depend on how the sale was funded — see RefundLedgerMath. isDirect
             // is only consulted for the gift-card-funded branch (a direct-mode tenant already holds the
             // gift-card float); the stripe_direct case is keyed off paymentMethod itself.
-            var isDirectRefund = _tenantContext.IsResolved && _tenantContext.Tenant?.StripeChargeMode == "direct";
+            var isDirectRefund = _tenantContext.IsResolved && _tenantContext.Tenant?.IsMerchantOfRecord == true;
             var ledgerAmounts = Services.Payments.RefundLedgerMath.Compute(
                 paymentMethod, amount, serviceCharge, refundCents, stripeRefundCents, giftCardRefundCents, isDirectRefund);
             var ledgerGross = ledgerAmounts.GrossCents;
@@ -2321,7 +2321,7 @@ namespace webapi.Controllers
         // grosses; net reduces only platform-held money (direct-mode rows already carry 0).
         private async Task BookCreditTenderEntryNow(Guid tenderId, int creditCents)
         {
-            var isDirect = _tenantContext.Tenant?.StripeChargeMode == "direct";
+            var isDirect = _tenantContext.Tenant?.IsMerchantOfRecord == true;
             try
             {
                 await _ledger.Insert(new Services.Repositories.Data.PaymentData.TenantLedgerEntry
@@ -2379,7 +2379,7 @@ namespace webapi.Controllers
         //     direct tenants are sold there) and our fee was taken at sale time, so net = 0 / cut = 0.
         private async Task InsertGiftCardCoveredLedger(Guid tenantId, string sourceKind, Guid sourceId, int grossCents, int serviceChargeCents)
         {
-            var isDirect = _tenantContext.IsResolved && _tenantContext.Tenant?.StripeChargeMode == "direct";
+            var isDirect = _tenantContext.IsResolved && _tenantContext.Tenant?.IsMerchantOfRecord == true;
             int cut, net;
             if (isDirect)
             {

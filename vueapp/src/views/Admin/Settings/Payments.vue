@@ -11,6 +11,45 @@
             </div>
         </div>
 
+        <v-alert v-if="finixLoadError" type="warning" variant="tonal" density="comfortable" class="mb-6"
+            closable @click:close="finixLoadError = null">
+            {{ finixLoadError }}
+        </v-alert>
+
+        <v-card v-if="showFinixCard && finixStatus" class="pa-4 mb-6">
+            <v-card-item>
+                <template #prepend><v-icon color="primary">mdi-credit-card-check-outline</v-icon></template>
+                <v-card-title class="rp-section">
+                    <span class="rp-kicker">Payments</span>
+                    <span class="rp-section-title">Card payments (Finix)</span>
+                </v-card-title>
+            </v-card-item>
+            <v-card-text>
+                <div class="d-flex align-center ga-2 flex-wrap">
+                    <v-chip :color="finixStateColor" size="small">{{ finixStateLabel }}</v-chip>
+                    <span>{{ finixStatus.message }}</span>
+                </div>
+                <div v-if="finixStatus.merchantId" class="text-caption text-medium-emphasis mt-2">
+                    Finix merchant: <code>{{ finixStatus.merchantId }}</code>
+                    <span v-if="finixStatus.environment === 'sandbox'"> (sandbox)</span>
+                </div>
+                <div class="d-flex ga-2 flex-wrap mt-4">
+                    <v-btn v-if="!finixStatus.canAcceptCards && finixStatus.finixConfigured" color="primary"
+                        :loading="finixOnboardLoading" @click="startFinixSetup">
+                        {{ finixStatus.merchantId || finixStatus.hasOnboardingForm ? 'Continue Finix setup' : 'Start Finix setup' }}
+                    </v-btn>
+                    <v-btn variant="tonal" :loading="finixRefreshLoading" @click="refreshFinix(false)">
+                        Refresh status
+                    </v-btn>
+                </div>
+            </v-card-text>
+        </v-card>
+
+        <v-alert v-if="finixStatus?.paymentProcessor === 'finix'" type="info" variant="tonal" density="comfortable" class="mb-6">
+            This track takes card payments through Finix. Card money settles straight to your bank account,
+            so Stripe payouts below do not apply to new sales.
+        </v-alert>
+
         <v-alert v-if="branding.stripeChargeMode === 'direct'" type="info" variant="tonal" density="comfortable" class="mb-6">
             <strong>Direct payments are enabled for your track.</strong>
             Card payments are charged directly on your own connected Stripe account (you are the merchant
@@ -130,7 +169,7 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { TenantService } from '@/services/TenantService'
+import { TenantService, type FinixTenantStatus } from '@/services/TenantService'
 import { TaxService } from '@/services/TaxService'
 import { branding, loadBranding } from '@/stores/branding'
 import { useConfirm } from '@/composables/useConfirm'
@@ -319,6 +358,118 @@ function formatMoney(cents: number, currency: string): string {
         return `${((cents ?? 0) / 100).toFixed(2)} ${currency}`
     }
 }
+
+// Finix card payments. Loaded separately from branding so a failure here leaves the rest of the
+// page (Stripe payouts, admission tax) usable.
+const finixStatus = ref<FinixTenantStatus | null>(null)
+const finixLoadError = ref<string | null>(null)
+const finixOnboardLoading = ref(false)
+const finixRefreshLoading = ref(false)
+
+const showFinixCard = computed(() => {
+    const s = finixStatus.value
+    if (!s) return false
+    return s.paymentProcessor === 'finix' || !!s.merchantId || s.hasOnboardingForm
+})
+
+const finixStateLabel = computed(() => {
+    const s = finixStatus.value
+    if (!s) return ''
+    if (!s.finixConfigured) return 'Not available'
+    if (s.canAcceptCards) return 'Ready'
+    switch ((s.onboardingState ?? '').toUpperCase()) {
+        case 'APPROVED': return 'Approved'
+        case 'PROVISIONING': return 'In review'
+        case 'UPDATE_REQUESTED': return 'Needs info'
+        case 'REJECTED': return 'Rejected'
+        default: return s.hasOnboardingForm ? 'Setup started' : 'Not started'
+    }
+})
+
+const finixStateColor = computed(() => {
+    const s = finixStatus.value
+    if (!s || !s.finixConfigured) return 'grey'
+    if (s.canAcceptCards) return 'success'
+    switch ((s.onboardingState ?? '').toUpperCase()) {
+        case 'REJECTED': return 'error'
+        case 'PROVISIONING':
+        case 'UPDATE_REQUESTED': return 'warning'
+        default: return 'grey'
+    }
+})
+
+async function loadFinixStatus() {
+    try {
+        const res = await tenantService.getFinixStatus()
+        finixStatus.value = res.data?.data ?? null
+        finixLoadError.value = null
+    } catch (err: any) {
+        finixLoadError.value = err.response?.data?.error
+            ? `Could not load Finix payment status: ${err.response.data.error}`
+            : 'Could not load Finix payment status. Refresh the page to try again.'
+        snackbarText.value = finixLoadError.value
+        snackbarColor.value = 'error'
+        snackbar.value = true
+    }
+}
+
+async function startFinixSetup() {
+    try {
+        finixOnboardLoading.value = true
+        const res = await tenantService.startFinixOnboarding()
+        const url = res.data?.data?.url
+        if (url) {
+            window.location.href = url
+        } else {
+            snackbarText.value = 'Finix did not return a setup link. Try again, or contact RidePass support.'
+            snackbarColor.value = 'error'
+            snackbar.value = true
+        }
+    } catch (err: any) {
+        snackbarText.value = err.response?.data?.error || 'Could not start Finix setup. Try again in a minute.'
+        snackbarColor.value = 'error'
+        snackbar.value = true
+    } finally {
+        finixOnboardLoading.value = false
+    }
+}
+
+// fromRedirect: called after Finix's hosted form sends the admin back with ?finix=complete.
+async function refreshFinix(fromRedirect: boolean) {
+    try {
+        finixRefreshLoading.value = true
+        const res = await tenantService.refreshFinixStatus()
+        finixStatus.value = res.data?.data ?? finixStatus.value
+        finixLoadError.value = null
+        snackbarText.value = fromRedirect
+            ? 'Finix setup submitted. Approval usually takes a few minutes.'
+            : 'Finix status refreshed.'
+        snackbarColor.value = 'success'
+        snackbar.value = true
+    } catch (err: any) {
+        snackbarText.value = err.response?.data?.error || 'Could not refresh the Finix payment status. Try again in a minute.'
+        snackbarColor.value = 'error'
+        snackbar.value = true
+    } finally {
+        finixRefreshLoading.value = false
+    }
+}
+
+onMounted(async () => {
+    await loadFinixStatus()
+    const finixParam = route.query.finix as string | undefined
+    if (finixParam !== 'complete' && finixParam !== 'expired') return
+    const rest = { ...route.query }
+    delete rest.finix
+    router.replace({ query: rest })
+    if (finixParam === 'complete') {
+        await refreshFinix(true)
+    } else {
+        snackbarText.value = 'That Finix setup link expired. Start setup again.'
+        snackbarColor.value = 'error'
+        snackbar.value = true
+    }
+})
 
 async function disconnectStripe() {
     if (!await confirm({ message: `Disconnect Stripe? Future payouts will be handled manually outside of Stripe.`, confirmText: 'Disconnect', confirmColor: 'error' })) return

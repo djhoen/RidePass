@@ -266,7 +266,7 @@ import {
     type ConcessionComboSlot, type ConcessionComboSlotOption,
 } from '@/services/ConcessionService'
 import { branding, loadBranding } from '@/stores/branding'
-import { getStripe } from '@/helpers/StripeHelper'
+import { getPaymentClient } from '@/helpers/PaymentClient'
 
 interface CartLine {
     input: ConcessionSaleLineInput
@@ -603,8 +603,7 @@ async function checkout() {
         payError.value = ''
         payDialog.value = true
         await nextTick()
-        const stripeAccount = branding.stripeChargeMode === 'direct' ? branding.stripeConnectAccountId : null
-        stripe = await getStripe(branding.stripePublishableKey, stripeAccount)
+        stripe = await getPaymentClient(res.clientSecret)
         if (!stripe) { payError.value = 'Payments are unavailable right now.'; return }
         elements = stripe.elements({ clientSecret: res.clientSecret! })
         elements.create('payment').mount('#food-payment-element')

@@ -58,6 +58,15 @@ export interface BrandingState {
     stripeConnectAccountId: string | null
     stripeConnectStatus: string | null
     stripeChargeMode: string
+    /** Card processor for NEW payments. 'stripe' when the API predates the field. */
+    paymentProcessor: 'stripe' | 'finix'
+    /** Public Finix application id (AP...) for Finix.js, sent for every tenant so an
+     *  in-flight Finix payment can still be confirmed after a switch back to Stripe. */
+    finixApplicationId: string | null
+    /** 'sandbox' or 'live'; null when Finix is not configured on the server. */
+    finixEnvironment: string | null
+    /** False when the tenant cannot take card payments yet (e.g. Finix setup unfinished). */
+    cardPaymentsReady: boolean
     serviceChargeBps: number
     // Renter's share of the service charge on rentals (bps). 10000 = renter pays all.
     rentalRiderPaidServiceChargeBps: number
@@ -208,6 +217,10 @@ const defaults: BrandingState = {
     stripeConnectAccountId: null,
     stripeConnectStatus: null,
     stripeChargeMode: 'platform',
+    paymentProcessor: 'stripe',
+    finixApplicationId: null,
+    finixEnvironment: null,
+    cardPaymentsReady: true,
     serviceChargeBps: 300,
     rentalRiderPaidServiceChargeBps: 10000,
     shopBuyerPaidServiceChargeBps: 0,
@@ -393,6 +406,11 @@ export async function loadBranding(): Promise<void> {
         branding.stripeConnectAccountId = data.stripeConnectAccountId ?? null
         branding.stripeConnectStatus = data.stripeConnectStatus ?? null
         branding.stripeChargeMode = data.stripeChargeMode ?? 'platform'
+        // Absent fields (API older than the Finix rollout) resolve to today's Stripe behavior.
+        branding.paymentProcessor = data.paymentProcessor === 'finix' ? 'finix' : 'stripe'
+        branding.finixApplicationId = data.finixApplicationId ?? null
+        branding.finixEnvironment = data.finixEnvironment ?? null
+        branding.cardPaymentsReady = data.cardPaymentsReady ?? true
         branding.serviceChargeBps = data.serviceChargeBps ?? 300
         branding.rentalRiderPaidServiceChargeBps = data.rentalRiderPaidServiceChargeBps ?? 10000
         branding.shopBuyerPaidServiceChargeBps = data.shopBuyerPaidServiceChargeBps ?? 0

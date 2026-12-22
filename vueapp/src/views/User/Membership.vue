@@ -57,7 +57,7 @@
                             </v-btn>
                         </div>
                         <div v-else>
-                            <div v-if="!branding.stripePublishableKey" class="text-error">Stripe publishable key is not configured.</div>
+                            <div v-if="!cardFormAvailable(clientSecret)" class="text-error">Card payments are not configured for this track yet.</div>
                             <template v-else>
                                 <div id="membership-pay-element" class="mb-4"></div>
                                 <v-btn color="primary" :loading="paying" :disabled="!stripeReady" @click="pay">
@@ -125,7 +125,7 @@ import authHelper from '@/helpers/AuthHelper'
 import InlineAuthDialog from '@/components/InlineAuthDialog.vue'
 import { MembershipService, type MembershipStatus } from '@/services/MembershipService'
 import { branding } from '@/stores/branding'
-import { getStripe } from '@/helpers/StripeHelper'
+import { cardFormAvailable, getPaymentClient } from '@/helpers/PaymentClient'
 
 const route = useRoute()
 const service = new MembershipService()
@@ -218,10 +218,8 @@ async function createIntent() {
 
 async function mountPayElement() {
     if (!clientSecret.value) return
-    // Direct-charge tenants confirm on their own connected account; platform tenants pass no account.
-    const stripeAccount = branding.stripeChargeMode === 'direct' ? branding.stripeConnectAccountId : null
-    stripe = await getStripe(branding.stripePublishableKey, stripeAccount)
-    if (!stripe) { paymentError.value = 'Stripe not available.'; return }
+    stripe = await getPaymentClient(clientSecret.value)
+    if (!stripe) { paymentError.value = 'Payments are unavailable right now. Please try again shortly.'; return }
     elements = stripe.elements({ clientSecret: clientSecret.value })
     const pe = elements.create('payment')
     pe.mount('#membership-pay-element')

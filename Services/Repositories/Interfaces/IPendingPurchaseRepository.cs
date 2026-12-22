@@ -1,3 +1,5 @@
+using Services.Repositories.Data.PaymentData;
+
 namespace Services.Repositories.Interfaces
 {
     /// <summary>
@@ -42,6 +44,20 @@ namespace Services.Repositories.Interfaces
     public interface IPendingPurchaseRepository
     {
         Task<List<PendingPaymentIntent>> ListStalePendingPaymentIntents(DateTime olderThanUtc, int take = 200);
+
+        /// <summary>
+        /// One tenant's checkouts still 'pending' on a card payment (no age cutoff), across the same
+        /// 8 tables, counted by distinct intent id and split by processor (fpi_ = Finix). Feeds the
+        /// super admin processor switch warnings.
+        /// </summary>
+        Task<PendingCardPurchaseCounts> CountPendingCardPurchases(Guid tenantId);
+
+        /// <summary>
+        /// Best effort count of one tenant's Stripe card holds that are still open: bike shop rental
+        /// deposits on rentals not yet returned, and open concession tabs holding a card. Feeds only a
+        /// processor switch warning.
+        /// </summary>
+        Task<int> CountOpenStripeHolds(Guid tenantId);
 
         /// <summary>
         /// 'pending' rows older than the cutoff with no PaymentIntent, across the same

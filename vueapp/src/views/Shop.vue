@@ -209,7 +209,7 @@ import { absoluteUrl } from '@/helpers/ImageUrl'
 import { CreditService } from '@/services/CreditService'
 import { branding } from '@/stores/branding'
 import authHelper from '@/helpers/AuthHelper'
-import { getStripe } from '@/helpers/StripeHelper'
+import { getPaymentClient } from '@/helpers/PaymentClient'
 
 type CatalogProduct = StoreCatalogProduct
 
@@ -400,8 +400,7 @@ async function placeOrder() {
 async function mountPayment(clientSecret: string) {
     payError.value = ''
     stripeReady.value = false
-    const account = branding.stripeChargeMode === 'direct' ? branding.stripeConnectAccountId : null
-    stripe = await getStripe(branding.stripePublishableKey, account)
+    stripe = await getPaymentClient(clientSecret)
     if (!stripe) { payError.value = 'Payments are unavailable right now. Please try again later.'; return }
     elements = stripe.elements({ clientSecret })
     elements.create('payment').mount('#store-payment-element')

@@ -289,7 +289,7 @@ namespace webapi.Controllers
             var total = subtotal + renterFeeCents + taxCents;
 
             if (total < 50) return new ApiResponses().BadRequestResult("An online rental must total at least 50 cents.");
-            if (tenant.StripeChargeMode == "direct" && string.IsNullOrEmpty(tenant.StripeConnectAccountId))
+            if (tenant.IsStripeDirectWithoutAccount)
                 return new ApiResponses().BadRequestResult("This track can't take online payments yet.");
 
             var rental = new ShopRental
@@ -477,7 +477,7 @@ namespace webapi.Controllers
             if (due > 0 && due < 50)
                 return new ApiResponses().BadRequestResult(
                     "Less than 50 cents would be left to charge after credit. Adjust the cart or keep the credit for next time.");
-            if (due > 0 && tenant.StripeChargeMode == "direct" && string.IsNullOrEmpty(tenant.StripeConnectAccountId))
+            if (due > 0 && tenant.IsStripeDirectWithoutAccount)
                 return new ApiResponses().BadRequestResult("This track can't take online payments yet.");
 
             var sale = new ShopSale

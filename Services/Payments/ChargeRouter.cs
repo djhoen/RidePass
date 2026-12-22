@@ -34,6 +34,19 @@ namespace Services.Payments
     {
         public ChargePlan Plan(Tenant tenant, long serviceFeeCents, long chargeAmountCents)
         {
+            // Finix tenants are always merchant of record: the sale runs on their own Finix merchant and
+            // RidePass is paid through the supplemental fee. No approved merchant means no card payments,
+            // never a silent fall back to the Stripe platform account.
+            if (tenant.IsFinix)
+            {
+                if (!tenant.FinixCardPaymentsReady)
+                {
+                    throw new InvalidOperationException(PaymentProcessors.FinixSetupIncompleteMessage);
+                }
+                var fee = serviceFeeCents < 0 ? 0 : serviceFeeCents;
+                if (fee > chargeAmountCents) fee = chargeAmountCents < 0 ? 0 : chargeAmountCents;
+                return new ChargePlan(tenant.FinixMerchantId, fee);
+            }
             if (tenant.StripeChargeMode != "direct")
             {
                 return ChargePlan.Platform;

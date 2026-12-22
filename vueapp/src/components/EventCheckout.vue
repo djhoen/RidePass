@@ -235,14 +235,14 @@
                 <v-spacer></v-spacer>
                 <v-btn variant="text" size="small" prepend-icon="mdi-arrow-left" :disabled="paying" @click="step = 'details'">Back</v-btn>
             </div>
-            <div v-if="!branding.stripePublishableKey" class="text-error">Payments aren't configured for this track yet.</div>
+            <div v-if="!cardFormAvailable(clientSecret)" class="text-error">Payments aren't configured for this track yet.</div>
             <template v-else>
                 <div :id="paymentElementId" class="mb-4"></div>
                 <div v-if="paymentError" class="text-error text-body-2 mb-2">{{ paymentError }}</div>
                 <v-btn block color="primary" variant="flat" size="large" :loading="paying" :disabled="!stripeReady" @click="pay">
                     Pay {{ priceLabel(chargeCents) }}
                 </v-btn>
-                <div class="text-caption text-medium-emphasis d-flex align-center justify-center ga-1 mt-2">
+                <div v-if="!isFinixClientSecret(clientSecret)" class="text-caption text-medium-emphasis d-flex align-center justify-center ga-1 mt-2">
                     <v-icon size="14">mdi-lock</v-icon> Payments secured by Stripe
                 </div>
             </template>
@@ -356,7 +356,7 @@ import { UpcomingService } from '@/services/UpcomingService'
 import { useConfirm } from '@/composables/useConfirm'
 import { branding } from '@/stores/branding'
 import authHelper from '@/helpers/AuthHelper'
-import { getStripe } from '@/helpers/StripeHelper'
+import { cardFormAvailable, getPaymentClient, isFinixClientSecret } from '@/helpers/PaymentClient'
 import SignaturePad from '@/components/SignaturePad.vue'
 import ExtrasPicker, { type ExtraSelection } from '@/components/ExtrasPicker.vue'
 import AccountSignupForm from '@/components/AccountSignupForm.vue'
@@ -1001,11 +1001,8 @@ function buildRegistration(tickets: TicketRedemption[]) {
 
 async function mountPaymentElement() {
     if (!clientSecret.value) return
-    // Direct-charge tenants confirm the payment on their own connected account, so Stripe.js must
-    // be initialized with that account; platform-mode tenants pass no account (charge on platform).
-    const stripeAccount = branding.stripeChargeMode === 'direct' ? branding.stripeConnectAccountId : null
-    stripe = await getStripe(branding.stripePublishableKey, stripeAccount)
-    if (!stripe) { paymentError.value = 'Stripe is not available.'; return }
+    stripe = await getPaymentClient(clientSecret.value)
+    if (!stripe) { paymentError.value = 'Payments are unavailable right now. Please try again shortly.'; return }
     elements = stripe.elements({ clientSecret: clientSecret.value })
     const pe = elements.create('payment')
     pe.mount(`#${paymentElementId}`)

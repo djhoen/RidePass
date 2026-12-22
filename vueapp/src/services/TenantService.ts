@@ -178,6 +178,19 @@ export class TenantService {
         return axios.post(`${this.apiUrl}/Tenant/StripeConnect/Test`)
     }
 
+    // Finix card payments: status, hosted onboarding (start or continue), and a status refresh.
+    async getFinixStatus() {
+        return axios.get<{ data: FinixTenantStatus }>(`${this.apiUrl}/Tenant/Finix/Status`)
+    }
+
+    async startFinixOnboarding() {
+        return axios.post<{ data: { url: string; expiresAt: string | null } }>(`${this.apiUrl}/Tenant/Finix/Onboard`)
+    }
+
+    async refreshFinixStatus() {
+        return axios.post<{ data: FinixTenantStatus }>(`${this.apiUrl}/Tenant/Finix/Refresh`)
+    }
+
     async updateHomeContent(req: {
         aboutHtml: string | null
         hoursJson: string | null
@@ -261,6 +274,18 @@ export class TenantService {
     reorderTrackGraphics(items: { id: string; sortOrder: number }[]) {
         return axios.post(`${this.apiUrl}/Tenant/Home/TrackGraphics/Reorder`, { items })
     }
+}
+
+export interface FinixTenantStatus {
+    paymentProcessor: 'stripe' | 'finix'
+    finixConfigured: boolean
+    environment: 'sandbox' | 'live'
+    merchantId: string | null
+    onboardingState: string | null
+    hasOnboardingForm: boolean
+    canAcceptCards: boolean
+    terminalsEnabled: boolean
+    message: string
 }
 
 export interface GalleryImage {

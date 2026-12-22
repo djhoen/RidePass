@@ -255,7 +255,7 @@ import { type CreditLookupResult } from '@/services/CreditService'
 import CreditLookupField from '@/components/CreditLookupField.vue'
 import { branding } from '@/stores/branding'
 import { DiscountService, type DiscountPreset } from '@/services/DiscountService'
-import { getStripe } from '@/helpers/StripeHelper'
+import { getPaymentClient } from '@/helpers/PaymentClient'
 import { getTerminal, discoverAndConnect, collectAndProcess } from '@/helpers/TerminalHelper'
 import { printReceipt, type Receipt } from '@/helpers/ReceiptPrinter'
 
@@ -319,11 +319,18 @@ const readerStatus = computed(() =>
 const readerColor = computed(() =>
     readerState.value === 'connected' ? 'success' : readerState.value === 'error' ? 'error' : 'grey')
 
+const READERS_UNAVAILABLE_FINIX = 'Card readers are not available for this track yet. Take cash, or key the card in where that option exists.'
 async function fetchTerminalToken(): Promise<string> {
     const r = await service.shopTerminalToken()
     return (r.data as any).data.secret
 }
 async function connectReader() {
+    // The reader here is a Stripe Terminal device; a Finix tenant cannot use it.
+    if (branding.paymentProcessor === 'finix') {
+        readerState.value = 'error'
+        flash(READERS_UNAVAILABLE_FINIX, 'error')
+        return
+    }
     readerConnecting.value = true
     readerState.value = 'connecting'
     try {
@@ -332,8 +339,10 @@ async function connectReader() {
         // Simulated reader against Stripe test keys; the real WisePOS E in production.
         readerLabel.value = await discoverAndConnect(terminal, import.meta.env.MODE !== 'production')
         readerState.value = 'connected'
-    } catch {
+    } catch (err: any) {
         readerState.value = 'error'
+        flash(err?.response?.data?.error || err?.message
+            || 'Could not connect the card reader. Try Connect reader again, or key the card in.', 'error')
     } finally { readerConnecting.value = false }
 }
 
@@ -632,8 +641,7 @@ async function mountPayment() {
     payError.value = ''
     stripeReady.value = false
     if (!clientSecret.value) { payError.value = 'Payment could not be started.'; return }
-    const account = branding.stripeChargeMode === 'direct' ? branding.stripeConnectAccountId : null
-    stripe = await getStripe(branding.stripePublishableKey, account)
+    stripe = await getPaymentClient(clientSecret.value)
     if (!stripe) { payError.value = 'Payments are unavailable right now.'; return }
     elements = stripe.elements({ clientSecret: clientSecret.value })
     elements.create('payment').mount('#shop-payment-element')

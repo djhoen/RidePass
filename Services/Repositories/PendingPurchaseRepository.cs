@@ -1,4 +1,5 @@
 using Services.Helpers.Interfaces;
+using Services.Repositories.Data.PaymentData;
 using Services.Repositories.Interfaces;
 
 namespace Services.Repositories
@@ -59,6 +60,62 @@ namespace Services.Repositories
                 LIMIT @take";
             var rows = await _db.Query<PendingPaymentIntent>(sql, new { cutoff = olderThanUtc, take });
             return rows.ToList();
+        }
+
+        public async Task<PendingCardPurchaseCounts> CountPendingCardPurchases(Guid tenantId)
+        {
+            // Same 8 tables as ListStalePendingPaymentIntents, but for ONE tenant (every branch filters
+            // tenant_id) and with no age cutoff: every checkout still waiting on a card payment. Counted
+            // by distinct intent id, because one intent can fan out to rows in several tables. The id
+            // prefix tells the processor apart (fpi_ is a local Finix intent, anything else is Stripe).
+            const string sql = @"
+                SELECT (COUNT(DISTINCT pi) FILTER (WHERE pi NOT LIKE 'fpi\_%'))::int AS Stripe,
+                       (COUNT(DISTINCT pi) FILTER (WHERE pi LIKE 'fpi\_%'))::int AS Finix
+                FROM (
+                    SELECT stripe_payment_intent_id AS pi FROM event_ticket_purchase
+                        WHERE tenant_id = @tenantId AND status = 'pending' AND stripe_payment_intent_id IS NOT NULL
+                    UNION ALL
+                    SELECT stripe_payment_intent_id FROM event_extra_purchase
+                        WHERE tenant_id = @tenantId AND status = 'pending' AND stripe_payment_intent_id IS NOT NULL
+                    UNION ALL
+                    SELECT stripe_payment_intent_id FROM membership_purchase
+                        WHERE tenant_id = @tenantId AND status = 'pending' AND stripe_payment_intent_id IS NOT NULL
+                    UNION ALL
+                    SELECT stripe_payment_intent_id FROM season_pass_purchase
+                        WHERE tenant_id = @tenantId AND status = 'pending' AND stripe_payment_intent_id IS NOT NULL
+                    UNION ALL
+                    SELECT stripe_payment_intent_id FROM shop_sale
+                        WHERE tenant_id = @tenantId AND status = 'pending' AND stripe_payment_intent_id IS NOT NULL
+                    UNION ALL
+                    SELECT stripe_payment_intent_id FROM shop_rental
+                        WHERE tenant_id = @tenantId AND status = 'pending' AND stripe_payment_intent_id IS NOT NULL
+                    UNION ALL
+                    SELECT stripe_payment_intent_id FROM concession_sale
+                        WHERE tenant_id = @tenantId AND status = 'pending' AND stripe_payment_intent_id IS NOT NULL
+                    UNION ALL
+                    SELECT stripe_payment_intent_id FROM gift_card
+                        WHERE tenant_id = @tenantId AND status = 'pending' AND stripe_payment_intent_id IS NOT NULL
+                ) q";
+            var rows = await _db.Query<PendingCardPurchaseCounts>(sql, new { tenantId });
+            return rows.FirstOrDefault() ?? new PendingCardPurchaseCounts();
+        }
+
+        public async Task<int> CountOpenStripeHolds(Guid tenantId)
+        {
+            // Best effort, feeds only a processor switch warning. Stripe card holds of one tenant that
+            // can still be captured or released: bike shop rental deposits on rentals not yet returned
+            // (Script0186 statuses) and open concession tabs holding a card (Script0291 status 'open').
+            const string sql = @"
+                SELECT (
+                    (SELECT COUNT(*) FROM shop_rental
+                        WHERE tenant_id = @tenantId AND deposit_pi_id LIKE 'pi\_%'
+                          AND status IN ('pending', 'paid', 'out'))
+                  + (SELECT COUNT(*) FROM concession_sale
+                        WHERE tenant_id = @tenantId AND hold_payment_intent_id LIKE 'pi\_%'
+                          AND status = 'open'))::int";
+            // Query, not ExecuteScalar: ExecuteScalar turns a database error into -1.
+            var rows = await _db.Query<int>(sql, new { tenantId });
+            return rows.FirstOrDefault();
         }
 
         public async Task<List<PaymentlessPendingPurchase>> ListStalePendingWithoutPaymentIntent(DateTime olderThanUtc, int take = 200)

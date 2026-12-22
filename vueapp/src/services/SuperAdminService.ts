@@ -44,6 +44,67 @@ export interface TenantSummary {
     createdAtUtc: string
     seedDataPopulated: boolean
     canSeedData: boolean
+    // Optional because a server without the Finix migration does not send them. Absent reads as 'stripe'.
+    paymentProcessor?: 'stripe' | 'finix' | null
+    finixOnboardingState?: string | null
+}
+
+export type PaymentProcessor = 'stripe' | 'finix'
+
+export interface TenantPaymentProcessorFinixInfo {
+    configured: boolean
+    environment: string
+    merchantId: string | null
+    identityId: string | null
+    onboardingState: string | null
+    merchantEnvironment: string | null
+    canAcceptCards: boolean
+}
+
+export interface TenantPaymentProcessorStripeInfo {
+    configured: boolean
+    chargeMode: string
+    connectStatus: string | null
+    connectAccountId: string | null
+    usable: boolean
+}
+
+export interface TenantPaymentProcessorInFlight {
+    pendingStripePurchases: number
+    pendingFinixPurchases: number
+    processingFinixIntents: number
+    openStripeHolds: number
+    openFinixHolds: number
+}
+
+export interface TenantPaymentProcessorStatus {
+    tenantId: string
+    subdomain: string
+    paymentProcessor: PaymentProcessor
+    finix: TenantPaymentProcessorFinixInfo
+    stripe: TenantPaymentProcessorStripeInfo
+    inFlight: TenantPaymentProcessorInFlight
+    outstandingFeeCreditCents: number
+    switchTarget: PaymentProcessor
+    switchBlockers: string[]
+    switchWarnings: string[]
+}
+
+export interface SetPaymentProcessorPayload {
+    paymentProcessor: PaymentProcessor
+    acknowledgeWarnings: boolean
+}
+
+export interface FinixOnboardingLink {
+    url: string
+    expiresAt: string | null
+}
+
+export interface FinixPlatformTestResult {
+    ok: boolean
+    environment: string
+    host: string
+    message: string
 }
 
 export interface UpdateTenantPayload {
@@ -388,6 +449,42 @@ export class SuperAdminService {
     testPlatformStripe() {
         return axios.post<{ data: { accountId: string; liveMode: boolean; chargesEnabled: boolean; payoutsEnabled: boolean; availableCents: number; pendingCents: number; currency: string } }>(
             `${this.apiUrl}/SuperAdmin/Stripe/TestPlatform`, {})
+    }
+
+    // Payment processor (Stripe or Finix) per tenant. A failed PUT carries the fresh status in
+    // err.response.data.data so blockers and warnings can be shown without a second call.
+    getPaymentProcessor(tenantId: string) {
+        return axios.get<{ data: TenantPaymentProcessorStatus }>(
+            `${this.apiUrl}/SuperAdmin/Tenants/${tenantId}/PaymentProcessor`)
+    }
+
+    setPaymentProcessor(tenantId: string, body: SetPaymentProcessorPayload) {
+        return axios.put<{ data: TenantPaymentProcessorStatus }>(
+            `${this.apiUrl}/SuperAdmin/Tenants/${tenantId}/PaymentProcessor`, body)
+    }
+
+    linkFinixMerchant(tenantId: string, merchantId: string) {
+        return axios.post<{ data: TenantPaymentProcessorStatus }>(
+            `${this.apiUrl}/SuperAdmin/Tenants/${tenantId}/Finix/LinkMerchant`, { merchantId })
+    }
+
+    refreshFinix(tenantId: string) {
+        return axios.post<{ data: TenantPaymentProcessorStatus }>(
+            `${this.apiUrl}/SuperAdmin/Tenants/${tenantId}/Finix/Refresh`, {})
+    }
+
+    createFinixOnboardingLink(tenantId: string) {
+        return axios.post<{ data: FinixOnboardingLink }>(
+            `${this.apiUrl}/SuperAdmin/Tenants/${tenantId}/Finix/OnboardingLink`, {})
+    }
+
+    settleFinixFeeCredits(tenantId: string) {
+        return axios.post<{ data: TenantPaymentProcessorStatus }>(
+            `${this.apiUrl}/SuperAdmin/Tenants/${tenantId}/Finix/FeeCredits/Settle`, {})
+    }
+
+    testFinix() {
+        return axios.post<{ data: FinixPlatformTestResult }>(`${this.apiUrl}/SuperAdmin/Finix/Test`, {})
     }
 
     updateTenantConcessionsEnabled(tenantId: string, enabled: boolean) {

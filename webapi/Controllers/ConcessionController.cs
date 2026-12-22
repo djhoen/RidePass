@@ -16,6 +16,7 @@ using webapi.AuthPolicies;
 using webapi.Controllers.API.Data.Concession;
 using webapi.Payments;
 using webapi.Multitenancy;
+using webapi.Payments.Finix;
 
 namespace webapi.Controllers
 {
@@ -2278,7 +2279,9 @@ namespace webapi.Controllers
 
             // Direct mode: the Location + card-present charge run on the tenant's connected account.
             // Concessions are all-in priced (no rider service charge), so there is no application fee.
-            if (_tenantContext.Tenant.StripeChargeMode == "direct" && string.IsNullOrEmpty(_tenantContext.Tenant.StripeConnectAccountId))
+            if (_tenantContext.Tenant.IsFinix)
+                return new ApiResponses().BadRequestResult(FinixPaymentProvider.StripeOnlyMessage);
+            if (_tenantContext.Tenant.IsStripeDirectWithoutAccount)
                 return new ApiResponses().BadRequestResult(
                     "This track is set to charge on its own Stripe account but hasn't connected one yet.");
             var connectedAccountId = DirectConnectedAccountId();
@@ -2985,7 +2988,9 @@ namespace webapi.Controllers
             string? locationId = null;
             if (req.HoldCard)
             {
-                if (_tenantContext.Tenant.StripeChargeMode == "direct" && string.IsNullOrEmpty(_tenantContext.Tenant.StripeConnectAccountId))
+                if (_tenantContext.Tenant.IsFinix)
+                    return new ApiResponses().BadRequestResult(FinixPaymentProvider.StripeOnlyMessage);
+                if (_tenantContext.Tenant.IsStripeDirectWithoutAccount)
                     return new ApiResponses().BadRequestResult(
                         "This track is set to charge on its own Stripe account but hasn't connected one yet.");
                 connectedAccountId = DirectConnectedAccountId();
@@ -3464,7 +3469,9 @@ namespace webapi.Controllers
             string? locationId = null;
             if (path == TabClosePath.CardPresent)
             {
-                if (_tenantContext.Tenant.StripeChargeMode == "direct" && string.IsNullOrEmpty(_tenantContext.Tenant.StripeConnectAccountId))
+                if (_tenantContext.Tenant.IsFinix)
+                    return new ApiResponses().BadRequestResult(FinixPaymentProvider.StripeOnlyMessage);
+                if (_tenantContext.Tenant.IsStripeDirectWithoutAccount)
                     return new ApiResponses().BadRequestResult(
                         "This track is set to charge on its own Stripe account but hasn't connected one yet.");
                 connectedAccountId = DirectConnectedAccountId();
@@ -3793,7 +3800,7 @@ namespace webapi.Controllers
             var total = subtotal + (pricesIncludeTax ? 0 : taxCents) + tipCents;
             if (total < 50) return new ApiResponses().BadRequestResult("Order total must be at least 50 cents.");
 
-            if (_tenantContext.Tenant.StripeChargeMode == "direct" && string.IsNullOrEmpty(_tenantContext.Tenant.StripeConnectAccountId))
+            if (_tenantContext.Tenant.IsStripeDirectWithoutAccount)
                 return new ApiResponses().BadRequestResult(
                     "This track is set to charge on its own Stripe account but hasn't connected one yet.");
             var connectedAccountId = DirectConnectedAccountId();
@@ -4058,11 +4065,10 @@ namespace webapi.Controllers
             return requested.Where(valid.Contains).Distinct().ToList();
         }
 
-        // The connected account a 'direct' tenant's card-present sales run on (null = platform mode).
+        // The merchant-of-record account this tenant's sales run on: the Stripe connected account in
+        // 'direct' mode, the approved Finix merchant for a Finix tenant, null = Stripe platform mode.
         private string? DirectConnectedAccountId()
-            => _tenantContext.Tenant.StripeChargeMode == "direct"
-                ? _tenantContext.Tenant.StripeConnectAccountId
-                : null;
+            => _tenantContext.Tenant.MerchantOfRecordAccountId;
 
         // Replicates CounterController.EnsureTerminalLocation: returns the Terminal Location id for
         // the given account (the tenant's connected account in 'direct' mode, else the platform
